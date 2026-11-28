@@ -1,0 +1,9 @@
+Game title : Duke Nukem
+License    : Shareware
+Release    : Shareware (episode)
+Version    : 2.0
+Media      : Digital download
+File name  : duke1.zip
+File size  : 288 812 bytes
+Download   : https://archive.org/details/SharePlay_03-1997-1997-DE-trgf
+Homepage   : https://web.archive.org/web/19980426032406/http://apogee1.com/catalog/duke1/index.html
