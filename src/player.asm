@@ -1,0 +1,856 @@
+// =====================================================================
+//  Kael: input, physics and collision with the tiles
+//
+//  Position in world pixels: px = left edge of the hitbox, py = its top
+//  (PW x PH). py also has 4 fraction bits (pyS = py*16 + fraction); the
+//  vertical speed vy is in 1/16 pixels per frame.
+//  Joystick: left/right run, up jumps (or climbs on a ladder), down
+//  climbs down a ladder. Fire is kept for shooting (step 3).
+// =====================================================================
+
+.const PW       = 10
+.const PH       = 20
+.const RUNSPD   = 2
+.const CLIMBSPD = 2
+.const GRAV     = 5
+.const MAXVY    = 96
+.const JUMPV    = -96           // about 3.5 tiles high
+.const JUMPCUT  = -32           // up released early: a lower jump
+
+// tile kinds (solTab)
+.const S_NONE   = 0
+.const S_SOLID  = 1
+.const S_PLAT   = 2             // stand on it from above, pass from below
+.const S_LADDER = 3             // its top is a platform too
+
+// zero page
+.label pxL      = $30
+.label pxH      = $31
+.label pySL     = $32
+.label pySH     = $33
+.label pyL      = $34
+.label pyH      = $35
+.label vy       = $36
+.label onGnd    = $37
+.label climbing = $38
+.label face     = $39           // 0 right, F_LEFT left
+.label anim     = $3a
+.label frm      = $3b
+.label pressed  = $3c           // joystick bits, 1 = pressed
+.label newPress = $3d
+.label npxL     = $3e
+.label npxH     = $3f
+.label npyL     = $40
+.label npyH     = $41
+.label npySL    = $42
+.label npySH    = $43
+.label tx       = $44
+.label ty       = $45
+.label tyO      = $46
+.label hit      = $47
+.label wL       = $48           // scratch 16-bit pixel value
+.label wH       = $49
+.label moved    = $4a
+.label sprXL    = $4b
+.label sprXH    = $4c
+.label sprY     = $4d
+
+.const J_UP     = 1
+.const J_DOWN   = 2
+.const J_LEFT   = 4
+.const J_RIGHT  = 8
+.const J_FIRE   = 16
+
+// ---------------------------------------------------------------------
+playerInit: {
+        lda rsXL                // the level's start or the last checkpoint
+        sta pxL
+        lda rsXH
+        sta pxH
+        lda rsYL
+        sta pyL
+        lda rsYH
+        sta pyH
+        jsr syncPyS
+        lda #0
+        sta vy
+        sta onGnd
+        sta climbing
+        sta face
+        sta anim
+        sta pressed
+        rts
+}
+
+// pyS = py * 16 (no fraction)
+syncPyS: {
+        lda pyL
+        sta pySL
+        lda pyH
+        sta pySH
+        ldx #4
+!:      asl pySL
+        rol pySH
+        dex
+        bne !-
+        rts
+}
+
+// A = the tile row/column of the pixel value wL/wH (below 2048)
+cellOf: {
+        lda wH
+        asl
+        asl
+        asl
+        asl
+        sta hit
+        lda wL
+        lsr
+        lsr
+        lsr
+        lsr
+        ora hit
+        rts
+}
+
+// A = the kind of the tile at tx, ty; X = the tile
+kindAt: {
+        lda ty                  // MAP + ty*128 + tx
+        lsr
+        tax
+        lda #0
+        ror
+        ora tx
+        sta mapP
+        txa
+        clc
+        adc #>MAP
+        sta mapP+1
+        ldy #0
+        lda (mapP),y
+        tax
+        lda solTab,x
+        rts
+}
+
+// can he stand on the tile at tx, ty? (C = yes)
+standOn: {
+        jsr kindAt
+        cmp #S_SOLID
+        beq yes
+        cmp #S_PLAT
+        beq yes
+        cmp #S_LADDER
+        bne no
+        lda climbing            // the top of a ladder, unless he is climbing
+        bne no
+        dec ty
+        jsr kindAt
+        inc ty
+        cmp #S_LADDER
+        beq no
+yes:    sec
+        rts
+no:     clc
+        rts
+}
+
+// the two columns under him: px+1 and px+PW-2, into colA/colB
+feetCols: {
+        lda pxL
+        clc
+        adc #1
+        sta wL
+        lda pxH
+        adc #0
+        sta wH
+        jsr cellOf
+        sta colA
+        lda pxL
+        clc
+        adc #PW-2
+        sta wL
+        lda pxH
+        adc #0
+        sta wH
+        jsr cellOf
+        sta colB
+        rts
+}
+colA:   .byte 0
+colB:   .byte 0
+
+// C = he can stand on row ty (either foot column)
+standRow: {
+        lda colA
+        sta tx
+        jsr standOn
+        bcs !+
+        lda colB
+        sta tx
+        jsr standOn
+!:      rts
+}
+
+// C = row ty is solid at either foot column
+solidRow: {
+        lda colA
+        sta tx
+        jsr kindAt
+        cmp #S_SOLID
+        beq yes
+        lda colB
+        sta tx
+        jsr kindAt
+        cmp #S_SOLID
+        beq yes
+        clc
+        rts
+yes:    sec
+        rts
+}
+
+// the column of his centre, into tx
+centreCol: {
+        lda pxL
+        clc
+        adc #PW/2
+        sta wL
+        lda pxH
+        adc #0
+        sta wH
+        jsr cellOf
+        sta tx
+        rts
+}
+
+// A = the kind at his centre column and pixel row py + A
+kindCentre: {
+        clc
+        adc pyL
+        sta wL
+        lda pyH
+        adc #0
+        sta wH
+        jsr cellOf
+        sta ty
+        jmp kindAt
+}
+
+// ---------------------------------------------------------------------
+playerUpdate: {
+        lda $dc00
+#if AUTO
+        jsr autoJoy
+#endif
+        eor #$ff
+        and #$1f
+        tax
+        lda pressed             // bits pressed now and not before
+        eor #$ff
+        stx pressed
+        and pressed
+        sta newPress
+        lda #0
+        sta moved
+        lda climbing
+        beq walk
+        lda pressed             // left or right: let go of the ladder
+        and #J_LEFT|J_RIGHT
+        bne !+
+        jmp climb
+!:      lda #0
+        sta climbing
+walk:   lda pressed
+        and #J_LEFT
+        beq !+
+        lda #F_LEFT
+        sta face
+        lda #-RUNSPD
+        jsr moveX
+!:      lda pressed
+        and #J_RIGHT
+        beq !+
+        lda #0
+        sta face
+        lda #RUNSPD
+        jsr moveX
+!:      // onto a ladder?
+        lda pressed
+        and #J_UP
+        beq !+
+        jsr centreCol
+        lda #PH/2
+        jsr kindCentre
+        cmp #S_LADDER
+        beq startClimb
+!:      lda pressed
+        and #J_DOWN
+        beq !+
+        lda onGnd
+        beq !+
+        jsr centreCol
+        lda #PH
+        jsr kindCentre
+        cmp #S_LADDER
+        beq startClimb
+!:      // jump
+        lda newPress
+        and #J_UP
+        beq !+
+        lda onGnd
+        beq !+
+        lda #JUMPV
+        sta vy
+        lda #0
+        sta onGnd
+        lda #SFX_JUMP
+        jsr sfx
+!:      lda pressed             // up released while still rising fast: cut
+        and #J_UP
+        bne !+
+        lda vy
+        bpl !+
+        cmp #JUMPCUT
+        bcs !+
+        lda #JUMPCUT
+        sta vy
+!:      jsr fall
+        jmp animate
+
+startClimb:
+        lda #1
+        sta climbing
+        lda #0
+        sta vy
+        sta onGnd
+        lda tx                  // centre him on the ladder: column*16 + 3
+        sta pxL
+        lda #0
+        asl pxL
+        rol
+        asl pxL
+        rol
+        asl pxL
+        rol
+        asl pxL
+        rol
+        sta pxH
+        lda pxL
+        clc
+        adc #(16-PW)/2
+        sta pxL
+        bcc climb
+        inc pxH
+climb:  jsr climbMove
+        jmp animate
+}
+
+// ---------------------------------------------------------------------
+// move A (signed) pixels sideways, stopped by solid tiles
+moveX: {
+        sta dxv
+        ldx #0
+        cmp #$80
+        bcc !+
+        dex
+!:      clc
+        adc pxL
+        sta npxL
+        txa
+        adc pxH
+        sta npxH
+        // the leading edge
+        lda npxL
+        sta wL
+        lda npxH
+        sta wH
+        lda dxv
+        bmi !+
+        lda wL
+        clc
+        adc #PW-1
+        sta wL
+        bcc !+
+        inc wH
+!:      jsr cellOf
+        sta tx
+        // three heights: head, middle, feet
+        lda #0
+        jsr rowAt
+        jsr kindAt
+        cmp #S_SOLID
+        beq solid
+        lda #PH/2
+        jsr rowAt
+        jsr kindAt
+        cmp #S_SOLID
+        beq solid
+        lda #PH-1
+        jsr rowAt
+        jsr kindAt
+        cmp #S_SOLID
+        beq solid
+        lda npxL
+        sta pxL
+        lda npxH
+        sta pxH
+        lda #1
+        sta moved
+        rts
+solid:  jsr doorTry             // a door opens if he has its key
+block:  lda tx                  // against the tile: its edge
+        sta npxL
+        lda #0
+        asl npxL
+        rol
+        asl npxL
+        rol
+        asl npxL
+        rol
+        asl npxL
+        rol
+        sta npxH
+        lda dxv
+        bmi lft
+        lda npxL
+        sec
+        sbc #PW
+        sta pxL
+        lda npxH
+        sbc #0
+        sta pxH
+        rts
+lft:    lda npxL
+        clc
+        adc #16
+        sta pxL
+        lda npxH
+        adc #0
+        sta pxH
+        rts
+dxv:    .byte 0
+}
+
+// X = the tile at tx, ty in his way: a door with its key opens (all of it)
+doorTry: {
+        cpx #T_DOORR
+        bne !+
+        lda keys
+        and #1
+        bne open
+        rts
+!:      cpx #T_DOORB
+        bne no
+        lda keys
+        and #2
+        beq no
+open:   stx dTile
+        lda ty
+        pha
+!:      dec ty                  // up to its top
+        jsr kindAt
+        cpx dTile
+        beq !-
+        inc ty
+!:      jsr kindAt
+        cpx dTile
+        bne !+
+        lda #T_SKY
+        jsr setTile
+        inc ty
+        jmp !-
+!:      pla
+        sta ty
+        lda #SFX_DOOR
+        jmp sfx
+no:     rts
+dTile:  .byte 0
+}
+
+// ty = the tile row of py + A
+rowAt: {
+        clc
+        adc pyL
+        sta wL
+        lda pyH
+        adc #0
+        sta wH
+        jsr cellOf
+        sta ty
+        rts
+}
+
+// ---------------------------------------------------------------------
+// gravity, vertical movement, landing and the head against the ceiling
+fall: {
+        lda vy
+        clc
+        adc #GRAV
+        bmi !+
+        cmp #MAXVY
+        bcc !+
+        lda #MAXVY
+!:      sta vy
+        ldx #0                  // npyS = pyS + vy
+        cmp #$80
+        bcc !+
+        dex
+!:      clc
+        adc pySL
+        sta npySL
+        txa
+        adc pySH
+        sta npySH
+        bpl !+
+        lda #0                  // the top of the level
+        sta npySL
+        sta npySH
+        sta vy
+!:      lda npySL               // npy = npyS / 16
+        sta npyL
+        lda npySH
+        ldx #4
+!:      lsr
+        ror npyL
+        dex
+        bne !-
+        sta npyH
+        jsr feetCols
+        lda vy
+        bmi rising
+
+        // falling: crossing into a new tile row under the feet?
+        lda #PH-1
+        jsr rowAt
+        sta tyO
+        lda npyL
+        clc
+        adc #PH-1
+        sta wL
+        lda npyH
+        adc #0
+        sta wH
+        jsr cellOf
+        sta ty
+        cmp tyO
+        beq apply
+        jsr standRow
+        bcc apply
+        jsr rowTop              // land: feet on top of row ty
+        lda wL
+        sec
+        sbc #PH
+        sta npyL
+        lda wH
+        sbc #0
+        sta npyH
+        lda #0
+        sta vy
+        jmp snapped
+
+rising: lda #0
+        jsr rowAt
+        sta tyO
+        lda npyL
+        sta wL
+        lda npyH
+        sta wH
+        jsr cellOf
+        sta ty
+        cmp tyO
+        beq apply
+        jsr solidRow
+        bcc apply
+        lda tyO                 // head against the ceiling: top of the old row
+        sta ty
+        jsr rowTop
+        lda wL
+        sta npyL
+        lda wH
+        sta npyH
+        lda #0
+        sta vy
+snapped:
+        lda npyL
+        sta pyL
+        lda npyH
+        sta pyH
+        jsr syncPyS
+        jmp ground
+apply:  lda npySL
+        sta pySL
+        lda npySH
+        sta pySH
+        lda npyL
+        sta pyL
+        lda npyH
+        sta pyH
+
+        // standing? the feet exactly on a tile edge with ground under them
+ground: lda #0
+        sta onGnd
+        lda vy
+        bmi done
+        lda pyL
+        clc
+        adc #PH
+        and #15
+        bne done
+        lda #PH
+        jsr rowAt
+        jsr standRow
+        bcc done
+        lda #1
+        sta onGnd
+        lda #0
+        sta vy
+        jsr syncPyS
+done:   rts
+}
+
+// wL/wH = ty * 16
+rowTop: {
+        lda ty
+        sta wL
+        lda #0
+        asl wL
+        rol
+        asl wL
+        rol
+        asl wL
+        rol
+        asl wL
+        rol
+        sta wH
+        rts
+}
+
+// ---------------------------------------------------------------------
+// on a ladder: up and down, off at the top or onto the floor
+climbMove: {
+        jsr centreCol
+        lda pressed
+        and #J_UP
+        beq down
+        lda pyL
+        sec
+        sbc #CLIMBSPD
+        sta pyL
+        bcs !+
+        dec pyH
+!:      lda #PH-1               // the feet left the ladder: stand on its top
+        jsr kindCentre
+        cmp #S_LADDER
+        beq ok
+        inc ty
+        jsr rowTop
+        lda wL
+        sec
+        sbc #PH
+        sta pyL
+        lda wH
+        sbc #0
+        sta pyH
+        jmp off
+down:   lda pressed
+        and #J_DOWN
+        beq ok
+        lda pyL
+        clc
+        adc #CLIMBSPD
+        sta pyL
+        bcc !+
+        inc pyH
+!:      lda #PH-1               // the feet on the floor
+        jsr kindCentre
+        cmp #S_SOLID
+        bne !+
+        jsr rowTop
+        lda wL
+        sec
+        sbc #PH
+        sta pyL
+        lda wH
+        sbc #0
+        sta pyH
+        jmp off
+!:      cmp #S_LADDER           // below the ladder: let go
+        beq ok
+        lda #PH/2
+        jsr kindCentre
+        cmp #S_LADDER
+        beq ok
+        lda #0
+        sta climbing
+        jmp ok
+off:    lda #0
+        sta climbing
+ok:     jmp syncPyS
+}
+
+// ---------------------------------------------------------------------
+animate: {
+        lda climbing
+        beq !+
+        lda pyL
+        and #8
+        beq c1
+        lda #F_CLIMB+F_LEFT
+        sta frm
+        rts
+c1:     lda #F_CLIMB
+        sta frm
+        rts
+!:      lda onGnd
+        bne gnd
+        lda #F_FALL
+        ldx vy
+        bpl !+
+        lda #F_JUMP
+!:      ora face
+        sta frm
+        rts
+gnd:    lda moved
+        beq stand
+        inc anim
+        lda anim
+        lsr
+        lsr
+        and #3
+        clc
+        adc #F_RUN
+        ora face
+        sta frm
+        rts
+stand:  lda face
+        sta frm
+        rts
+}
+
+// ---------------------------------------------------------------------
+// the camera follows him: keep him inside a box on the screen
+.const BOXL = 120
+.const BOXR = 180
+.const BOXT = 56
+.const BOXB = 104
+follow: {
+        lda camXL
+        sta nXL
+        lda camXH
+        sta nXH
+        lda camYL
+        sta nYL
+        lda camYH
+        sta nYH
+        // x: px - camX
+        lda pxL
+        sec
+        sbc camXL
+        sta wL
+        lda pxH
+        sbc camXH
+        bmi left                // (only right after a jump of the camera)
+        bne right
+        lda wL
+        cmp #BOXL
+        bcc left
+        cmp #BOXR+1
+        bcc ydir
+right:  lda pxL
+        sec
+        sbc #BOXR
+        sta nXL
+        lda pxH
+        sbc #0
+        sta nXH
+        jmp ydir
+left:   lda pxL
+        sec
+        sbc #BOXL
+        sta nXL
+        lda pxH
+        sbc #0
+        sta nXH
+ydir:   lda pyL
+        sec
+        sbc camYL
+        sta wL
+        lda pyH
+        sbc camYH
+        bmi up
+        bne dn
+        lda wL
+        cmp #BOXT
+        bcc up
+        cmp #BOXB+1
+        bcc clamp
+dn:     lda pyL
+        sec
+        sbc #BOXB
+        sta nYL
+        lda pyH
+        sbc #0
+        sta nYH
+        jmp clamp
+up:     lda pyL
+        sec
+        sbc #BOXT
+        sta nYL
+        lda pyH
+        sbc #0
+        sta nYH
+clamp:  jmp clampN
+}
+
+// the sprite's screen position from his position and the camera
+.const SPRDX = 24               // 31 for the screen edge, -7 for the sprite's margin
+.const SPRDY = 54               // 55 for the screen top, -1
+spritePos: {
+        lda pxL
+        sec
+        sbc camXL
+        sta sprXL
+        lda pxH
+        sbc camXH
+        sta sprXH
+        lda sprXL
+        clc
+        adc #SPRDX
+        sta sprXL
+        sta spX
+        bcc !+
+        inc sprXH
+!:      lda sprXH
+        sta spXH
+        lda pyL
+        sec
+        sbc camYL
+        clc
+        adc #SPRDY
+        sta sprY
+        lda dieT                // dead: gone
+        bne off
+        lda invT                // hurt: he blinks
+        and #4
+        beq !+
+off:    lda #0
+        beq hid
+!:      lda sprY
+hid:    sta spY
+        lda frm
+        clc
+        adc #SPRPTR
+        sta spP
+        lda #SPR_COL
+        ldx maskT               // the gas mask on: a cyan visor
+        beq !+
+        lda #3
+!:      sta spC
+        lda #1
+        sta spM
+        rts
+}
+
+solTab:
+        .fill 256, i < solKind.size() ? solKind.get(i) : S_NONE
