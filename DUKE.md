@@ -39,7 +39,10 @@ C64-kleuren. Zie `tools/dn1.py`.
 - [x] Titelscherm nagebouwd en in **multicolor** omgezet: vrijwel identiek aan het
       origineel (logo, Duke, stad, "EPISODE ONE: SHRAPNEL CITY").
       Zie `titel_show.asm` + vastgelegde asset `assets/pc/titel_mc.kla`; draait in VICE.
-- [ ] Eindscherm (`END.DN1`) en credits (`CREDITS.DN1`) omzetten en tonen.
+- [x] Eindscherm (`END.DN1`) en credits (`CREDITS.DN1`) omgezet; `duke_show.asm`
+      toont alle drie schermen (toets 1/2/3) en draait in VICE.
+      De credits bestaan uit fikse kleur-dither: in het origineel is dat een
+      animerende kleurenovergang — later nabouwen met een kleurcyclus per raster.
 - [ ] `DN1.EXE` uitpakken voor exacte intro-/level-/help-teksten.
 - [ ] Levelkaarten (`CAMP 1` enz.) nabouwen.
 - [ ] Alles in de scrollmotor van het spel (de bestaande `src/`) weergeven.
