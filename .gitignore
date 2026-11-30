@@ -4,3 +4,5 @@ build/
 vice.log
 /*.png
 *.sym
+
+vice_dbg.log

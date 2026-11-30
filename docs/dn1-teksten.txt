@@ -1,0 +1,629 @@
+b
+
+
+i
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Version 1.0 EGA/VGAProGraphx EGA/VGA Toolbox
+
+F;6
+0=Y
+Turbo-C - Copyright (c) 1988 Borland Intl.
+Divide error
+Abnormal program termination
+
+NULL
+ESC
+BKSP
+TAB
+ENTR
+CTRL
+LSHFT
+RSHFT
+PRTSC
+ALT
+SPACE
+CAPLK
+F10
+NUMLK
+SCRLK
+HOME
+PGUP
+END
+PGDN
+INS
+DEL
+saved .dn1
+%ld
+
+worldal1.dn1
+worldal2.dn1
+worldal3.dn1
+worldal2.dn1
+worldal4.dn1
+worldal2.dn1
+worldal5.dn1
+worldal2.dn1
+worldal6.dn1
+worldal2.dn1
+worldal7.dn1
+worldal2.dn1
+worldal8.dn1
+worldal2.dn1
+worldal9.dn1
+worldal2.dn1
+worldala.dn1
+worldal2.dn1
+worldalb.dn1
+worldal2.dn1
+worldalc.dn1
+ Hold the joystick in the
+ bottom right and press a
+ button.
+ Should button 1 (S)hoot
+ or (J)ump?
+      Press ENTER:
+border.dn1
+font1.dn1
+font2.dn1
+numbers.dn1
+object0.dn1
+object1.dn1
+object2.dn1
+USERDEMO.DN1
+MY_DEMO.DN1
+man0.dn1
+man1.dn1
+man2.dn1
+man3.dn1
+back0.dn1
+back1.dn1
+back2.dn1
+back3.dn1
+solid0.dn1
+solid1.dn1
+solid2.dn1
+solid3.dn1
+border.dn1
+anim0.dn1
+anim1.dn1
+anim2.dn1
+anim3.dn1
+anim4.dn1
+anim5.dn1
+Not enough memory to run Duke Nukum!
+
+(There needs to be at least 520k available.)
+
+Try unloading TSRs or exiting from a shell
+
+and then try running the game again.  Thanks!
+
+KEYS.DN1
+duke1.dn1
+duke1-b.dn1
+dn.dn1
+end.dn1
+badguy.dn1
+duke.dn1
+credits.dn1
+SPEED.DN1
+Press any key.
+KEYS.DN1
+USERDEMO.DN1
+MY_DEMO.DN1
+SPEED.DN1
+                           DUKE NUKUM is one of the best, feature-packed games ever made for an IBM PC! It beats Nintendo easily!    DUKE NUKUM features:     Incredible animation,   One megabyte of graphics, dual scrolling playfields,  arcade sound effects,     and much, much more...! A built in Hint Mode makes learning the game easy!    Supports joystick, too.   You'll find dozens of    secret rooms with prizes. Duke can somersault and   cling onto ceilings with     his special hooks.       GET DUKE NUKUM NOW!
+drop0.dn1
+drop3.dn1
+drop0.dn1
+drop3.dn1
+drop7.dn1
+drop3.dn1
+drop3.dn1
+drop5.dn1
+drop7.dn1
+drop7.dn1
+drop2.dn1
+drop2.dn1
+drop1.dn1
+drop2.dn1
+drop3.dn1
+drop3.dn1
+drop5.dn1
+drop2.dn1
+drop0.dn1
+drop11.dn1
+drop13.dn1
+drop9.dn1
+You are entering the
+next level.  Now is a
+good time to SAVE your
+game.
+Surprise Duke, I'll be
+tracking your every move
+with my security camera
+system!
+On the next level you'll
+need to find a special
+access card that looks
+like a computer board.
+If you find the boots on
+the next level you'll be
+able to jump higher!
+SAVE your game now.
+I see you're still
+trying Duke. Never mind,
+my robot drones will
+soon be the end of you!
+The next level is very
+tough--but there's also
+a secret shortcut!
+Don't forget to SAVE.
+Hmmm...  I see you've
+survived my Maze of
+Madness.  I might have
+underestimated you.
+You are doing quite well
+so far...let's see if
+you can keep it up. Also
+remember to SAVE.
+Duke, in spite of your
+persistance, my plan to
+rule Earth will not be
+stopped.  Ah, ha, ha!
+Find the GRAPPLING HOOKS
+to beat the next level.
+Use them to grab on to
+special grated ceilings.
+Why bother Duke?  Not
+even Commander Keen
+could survive the perils
+of my Mercury Mines!
+There are several secret
+bonuses you can earn on
+each level!  Register to
+get the complete list.
+I hate heroes! Your luck
+is about to run out.
+Perhaps now would be a
+good time to flee, Duke!
+Secret Bonus Hint:
+Collect the letters
+D, U, K, E in order to
+earn bonus number five.
+Duke, join me now and
+live, or continue this
+foolishness and I'll
+squash you myself!
+You are about to enter
+the secret Bubble City
+fortress of Dr. Proton.
+There's no turning back!
+I'm coming down to crush
+you, Duke.  It's just
+you and me now.
+          ORDERING INFORMATION
+      Duke Nukum consists of three
+    unique and challenging episodes!
+ Episode ONE:    Shrapnel City
+ Episode TWO:    Mission: Moonbase
+ Episode THREE:  Trapped in the Future!
+  You can order each episode for $15.
+  Or for only $30, you'll receive all
+     three episodes, and also get:
+ 1) The "Secret Hints and Tips" sheet!
+ 2) A "Cheat Mode" password that will
+    give you FULL FIREPOWER and ALL THE
+    KEYS to each level!
+ 3) Several HOT new bonus games!
+   Each episode is set in an entirely
+ new location, with exciting challenges
+ and of course, more adventure than any
+       human can possibly handle!
+  Press any key for more information...
+          ORDERING INFORMATION
+  Order NOW by sending a check or money
+   order for $30 (add $3 shipping) to:
+            Apogee Software
+            P.O. Box 476389
+         Garland, TX  75047  (USA)
+  Order NOW toll free:  1-800-852-5659
+    (Visa and MasterCard accepted!)
+   Specify disk size:  5.25" or 3.5".
+  Foreign orders: Please read the file
+    FOREIGN.DOC to place your order.
+ Order today and continue your exciting
+ adventures as Duke Nukum.  Once again,
+  for $33 (including shipping) you'll
+  get all three updated episodes, the
+     cheat mode, and the hints and
+       tricks sheet.  Thank you!
+             Press any key.
+                THE STORY
+The year is 1997.  Doctor Proton and his
+ army of Techbots have taken control of
+Earth's largest city.   Once a respected
+    genius and scientist, Dr. Proton
+ (he changed his name from Blunderwitz
+ early in his career) decided he could
+   rule Earth with a new world order.
+After a terrible radiation accident that
+ altered his brain,  Dr. Proton took to
+  the underworld and developed an army
+ of advanced robots -- called Techbots.
+  The Techbots are extremely dangerous,
+ and guard Dr. Proton's secret hideout.
+    Every attempt by the military to
+ overcome Dr. Proton ended in disaster.
+   It seems Dr. Proton's plan to rule
+        Earth is well underway...
+             Press any key.
+                THE STORY
+   Self-proclaimed hero Duke Nukum is
+   Earth's final chance. Hired by the
+    CIA, Duke has orders to stop Dr.
+    Proton and rid the world of this
+  latest madman.  Armed only with his
+  pistol and his can-do attitude, Duke
+  is the one person who might stand a
+            chance of success.
+           KEYBOARD CONTROLS
+ The following keys control Duke:
+   LEFT ARROW  - Move Left
+   RIGHT ARROW - Move Right
+   CTRL        - Jump Upward
+   ALT         - Fire Nuclear Pistol
+ The UP ARROW is the ACTION KEY, which
+ will enable Duke to:
+   1) Activate elevators, teleporters,
+      and time machines.
+   2) Read notes or monitors.
+   3) Open doors.
+   4) Insert access cards, keys, and
+      other useful objects.
+ Note: When Duke has the grappling
+ hooks the UP ARROW will swing him
+ above a ledge if there is room.
+ Keyboard controls can be altered
+ within the "Game Setup" menu option.
+             Press any key.
+         IMPORTANT INFORMATION
+Duke Nukum needs food and soft drinks
+to keep him healthy!  Grab all the food
+and drinks you can find (sometimes
+hidden in boxes).
+Duke is armed with a CIA prototype
+Nuclear Pistol, which has proved to be
+extremely powerful in field tests. Let's
+hope it works in an actual mission!
+Dr. Proton has built several nuclear
+reactors to provide power for all of
+his Techbots and traps.  Duke should
+consider destroying these reactors a
+high priority.
+It's possible that Duke will find many
+useful objects.  For example, keys can
+open doors, boots can help Duke jump
+higher, and extra pistols will increase
+Duke's firepower.
+             Press any key.
+         IMPORTANT INFORMATION
+Duke has unlimited chances (lives) to
+complete his mission, but every time
+Duke dies he will have to restart the
+current level from the beginning.  Duke
+should consume drinks and food to keep
+his health high.
+Each level Duke completes will bring
+him closer to finding Dr. Proton.  But
+Dr. Proton will watch Duke's every move
+with an advanced security system (notice
+the video cameras that follow your every
+move!).  Destroying every camera on a
+level will earn you a secret bonus.
+There are several other secret bonuses
+you might discover.
+You can only save and restore Duke's
+progress in the small hallways between
+levels.  Hint:  You should save after
+each level you complete.
+             Press any key.
+   Your game is SAVED.
+      Press ENTER:
+   Incorrect number.
+Your game was NOT saved.
+      Press ENTER:
+This option will be
+available after you play
+the first level.
+      Press ENTER:
+Secret Tip: Find the key
+that goes here and press
+the UP ARROW.
+      Press ENTER:
+Secret Tip: Press the UP
+ARROW to read the notes.
+      Press ENTER:
+Secret Tip: Press the UP
+ARROW to activate the
+ELEVATORS.
+      Press ENTER:
+       Sound toggle
+     The sound is ON
+     The sound is OFF
+       Hint toggle
+     Hint mode is ON
+     Hint mode is OFF
+       Game PAUSED.
+      Save a game.
+    Which game number
+  do you want to save?
+      Choose (1-9):
+      Restore a game.
+    Which game number
+  do you want to load?
+      Choose (1-9):
+     Get ready Duke,
+    you're going in!!
+        GAME SETUP
+      J)oystick mode
+      K)eyboard mode
+      S)ound toggle
+      H)int toggle
+Are you sure you want to
+RESTART the level(Y/N)?
+Secret Tip: Drink soda
+to increase your health!
+      Press ENTER:
+Secret Tip: Eat turkey
+to increase your health!
+      Press ENTER:
+Secret Tip: The nuclear
+molecule increases your
+health to maximum!
+      Press ENTER:
+Secret Tip: Press the UP
+ARROW to open the DOOR.
+      Press ENTER:
+Secret Tip: Press the UP
+ARROW here after you
+have found the ROBOHAND.
+      Press ENTER:
+Secret Tip: Find the
+ACCESS CARD and press
+the UP ARROW here.
+      Press ENTER:
+Secret Tip: Press the UP
+ARROW to activate the
+TRANSPORTER.
+      Press ENTER:
+      DUKE HELP MENU
+      --------------
+      S)ave a game
+      I)nstructions
+      G)ame Setup
+      H)igh scores
+    F10) Restart Level
+Secret Tip: Find the
+ACCESS CARD first and
+then insert it in here.
+      Press ENTER:
+Secret Tip: You need the
+correct key before
+you can use this lock.
+      Press ENTER:
+ You can only save a game
+  in the main hallways.
+Important Keys:
+  CTRL - Jump
+  ALT  - Fire
+  Cursor Keys - Move Man
+  Up Cursor - Action Key
+Change keys by choosing
+option "K" in HELP MENU.
+  "S" - Toggle Sound
+  "H" - Toggle Hint Mode
+  F10 - Restart Level
+  ESC - Quit Game
+  "<" - Decrease Speed
+  ">" - Increase Speed
+     Press any key.
+ --- HIGH  SCORES ---
+HIGHS.DN1
+%lu
+%s
+
+       Instructions
+   Loading Duke Nukum,
+      please wait...
+      Joystick mode
+saved .dn1
+     Game not found!!
+%ld
+       High Score
+------------------------
+Enter your name into the
+Duke Nukum Hame of FAME.
+       ----------
+ Press ENTER when done.
+     Press a button..
+      Press any key.
+HIGHS.DN1
+TODD
+SCOTT
+GEORGE
+JOHN
+%lu
+%[^
+]s
+      EPISODE ONE:  SHRAPNEL CITY
+  Your mission as Duke Nukum:  A plane
+ will fly over Dr. Proton's sieged city
+   and drop Duke on a huge skyscraper.
+ Duke must proceed to Dr. Proton's well
+ guarded hideout believed to be hidden
+  deep underground. Dr. Proton must be
+    stopped or the world is doomed!
+             Press any key.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+°°³                                                                            ³
+HOW TO ORDER THE REMAINING TWO INCREDIBLE EPISODES OF DUKE NUKUM
+°°³                                                                            ³
+°°³ The final two volumes of DUKE NUKUM have more new graphics than all but    ³
+°°³ the largest commercial games!  In episode two you'll travel to the moon    ³
+°°³ and battle Dr. Proton as he plans his second assault on Earth.  And in     ³
+°°³ episode three you'll warp to the Earth's future to stop Dr. Proton from    ³
+°°³ completing his maniacal plan to rule the world.                            ³
+°°³                                                                            ³
+°°³ You may order the final two volumes of DUKE NUKUM for only $30 (plus $3    ³
+°°³ shipping please).  You'll also get the current version of episode one, the ³
+°°³ secret cheat code, the hints and tricks sheet, plus access to the Apogee   ³
+°°³ hints line!  PLUS, you'll get several of Apogee's amazing new games!       ³
+°°³                                                                            ³
+°°³                                                                            ³
+Order NOW by calling TOLL FREE:  1-800-852-5659  (Visa and MasterCard)
+°°³                                                                            ³
+°°³ Or mail order to:  Apogee Software  P.O. Box 476389  Garland, TX 75047   ³
+°°³                                                                            ³
+      DUKE MAIN MENU
+      --------------
+   S)tart a new game
+   R)estore an old game
+   I)nstructions
+   O)rdering information
+   G)ame setup
+   H)igh scores
+   P)reviews/Main Demo!
+   V)iew user demo
+   T)itle screen
+   C)redits
+   Q)uit to DOS
+     APOGEE SOFTWARE
+       PRODUCTIONS
+          - - -
+        A game by
+      Todd Replogle
+       Version 2.0
+   Copyright  (c) 1991
+So you're the pitiful
+hero they sent to stop
+me.  I, Dr. Proton, will
+soon rule the world!
+You're wrong, Proton
+breath.  I'll be done
+with you and still have
+time to watch Oprah!
+     You have died.
+Bringing you back to the
+   last main hallway.
+      Press ENTER:
+You are now cheating.
+You have full fire power
+and all the keys.
+Have Fun!
+Are you sure you want to
+         quit?
+Instructions
+Modify which action?
+choose(1-6):
+  Press 'ESC' to exit.
+Modifying UP.
+  Hit new key:
+Modifying DOWN.
+  Hit new key:
+Modifying LEFT.
+  Hit new key:
+Modifying RIGHT.
+  hit new key:
+Modifying FIRE.
+  Hit new key:
+Modifying JUMP.
+  Hit new key:
+      KEYBOARD MODE
+  1.  Up     :
+  2.  Down   :
+  3.  Left   :
+  4.  Right  :
+  5.  Fire   :
+  6.  Jump   :
+You may have defeated me
+on Earth, but on the
+Moon I can make plans
+for my ulimate attack!
+Proton, you coward!  You
+can run but you can't
+hide!
+Once my forces are
+together, I'll be back
+to rule Earth.
+Not if I can stop you
+first...
+     Here I come!
+I won it all!!!!!!!
+ Hold the joystick in the
+ upper left and press a
+ button.
+     TO BE CONTINUED
+------------------------
+In episode two, Duke
+rockets to the moon to
+infiltrate Dr. Proton's
+massive lunar fortress.
+Continue your adventure
+in "Mission: Moonbase",
+where you'll encounter:
+New levels, new puzzles,
+new graphics, and more
+non-stop action.
+TMP
+.$$$
+print scanf : floating point formats not linked
+
+(null)
+0123456789ABCDEF
+COMPAQ
