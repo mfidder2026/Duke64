@@ -3,3 +3,4 @@ build/
 .opencode/
 vice.log
 titel.png
+*.sym
