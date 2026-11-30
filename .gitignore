@@ -2,5 +2,5 @@ build/
 *.bak*
 .opencode/
 vice.log
-titel.png
+/*.png
 *.sym
