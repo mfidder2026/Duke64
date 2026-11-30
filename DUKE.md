@@ -76,6 +76,10 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
 - [x] Levelkaartformaat ontrafeld (`tools/worldal.py`): WORLDAL = ruwe 128x90
       16-bits tegelkaart; alle tegelbestanden gedecodeerd en level 1 tot een
       herkenbaar plaatje gemaakt (2048x1440). Zie het niveaukaart-hierboven.
+      Alle dertien levels staan ter referentie in `docs/niveaus/`.
+- [x] Menu-scherm (`DUKE.DN1`, kop van Duke in paars vest) en `BADGUY.DN1`
+      (kop met pijpleiding) omgezet naar multicolor: `assets/pc/menu_mc.kla` en
+      `assets/pc/badguy_mc.kla`; huidtinten komen verrassend goed uit de hoek.
 - [x] Alle originele teksten boven water met `tools/dn1_tekst.py` → `docs/dn1-teksten.txt`
       (629 regels): missietekst per episode ("EPISODE ONE: SHRAPNEL CITY"),
       episode-namen, toetsenbordinstellingen, ORDERING-informatie, demo- en hoorteksten.
@@ -89,6 +93,8 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
 S="$HOME/Development/Duke64/.opencode/skills/c64-kickassembler"
 python3 tools/dn1_tekst.py > docs/dn1-teksten.txt                                   # alle EXE-teksten
 python3 tools/worldal.py render pc-original/WORLDAL1.DN1 build/wereld1.png          # level 1 op papier
+python3 tools/dn1.py render pc-original/DUKE.DN1 build/pc_menu.png     # menuscherm bekijken
+python3 "$S/c64beeld.py" bitmap build/pc_menu.png assets/pc/menu_mc   # menu naar C64
 python3 tools/dn1.py render pc-original/DN.DN1 build/pc_titel.png      # origineel bekijken
 python3 "$S/c64beeld.py" bitmap build/pc_titel.png assets/pc/titel_mc  # omzetten naar C64
 "$S/build.sh" titel_show.asm                                            # titel op de C64 tonen
