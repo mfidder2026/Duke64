@@ -1,0 +1,42 @@
+# Duke64
+
+Commodore 64-project in Kick Assembler 5.x (PAL, echte C64 en VICE).
+
+## Skill
+
+Gebruik voor alle C64-assembler de skill `c64-kickassembler`. Laad hem vóór je code schrijft, nakijkt of repareert,
+en volg zijn werkvolgorde (§1) en harde regels (§2).
+
+## Paden op deze Mac
+
+De skill noemt de map `$HOME/Library/Application Support/MacAIMagic/Skills/...`. Die bestaat op deze Mac niet.
+Gebruik overal waar de skill `S` of `R` zet deze paden:
+
+```bash
+S="$HOME/Development/Duke64/.opencode/skills/c64-kickassembler"   # KickAss.jar, build.sh, checker, bouwpakketten, naslagwerk
+R="$HOME/Development/tools/SKILLS/c64-basic-v2/c64run.py"         # programma in VICE draaien en het scherm lezen
+```
+
+`S` is een kopie van `~/Development/tools/SKILLS/c64-kickassembler`, de bron van de skill. Verander niets in `S`.
+KickAssembler zelf (KickAss.jar, handleiding) staat ook los in `~/Development/tools/KickAssembler`.
+
+Bouwen: roep `build.sh` van de skill rechtstreeks aan vanuit deze projectmap. Dan vindt hij KickAss.jar en de
+syntax checker zelf; de prg komt in `build/`.
+
+```bash
+"$S/build.sh" main.asm            # syntax-check + assembleren
+"$S/build.sh" --check-only main.asm
+```
+
+Kopieer `build.sh` niet naar deze map: een kopie vindt KickAss.jar niet. Moet het toch, zet dan
+`KICKASS_JAR="$S/KickAss.jar" CHECKER="$S/c64_ka_syntax_checker.py"`.
+
+## Vereisten
+
+- Java: KickAss.jar heeft een echte JDK nodig. `/usr/bin/java` is op macOS alleen een stub. `build.sh` zoekt zelf
+  `/opt/homebrew/opt/openjdk/bin/java` (`brew install openjdk`).
+- VICE: staat in `~/Development/tools/vice-arm64-gtk3-3.10`. `c64run.py` gebruikt die pad standaard;
+  de omgevingsvariabele `VICE` wijst een andere emulator aan.
+
+Meldt `build.sh` dat er geen werkende Java is, of `c64run.py` dat VICE ontbreekt: zeg dat tegen de gebruiker en
+installeer niets zelf.
