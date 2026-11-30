@@ -84,6 +84,14 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
       (629 regels): missietekst per episode ("EPISODE ONE: SHRAPNEL CITY"),
       episode-namen, toetsenbordinstellingen, ORDERING-informatie, demo- en hoorteksten.
       Let op: het aandeel heet in deze versie overal **"Duke Nukum"**.
+- [x] Spelvolgorde nabouwd in `src/screens.asm`: intro-teksten (2 pagina's +
+      besturing), titelplaatje (Koala-bitmap $6000/$4800/$d800, gepakt door
+      `tools/kla_pack.py`), DUKE MAIN MENU, afwachting van `S`; alles in VERDE
+      hoofdletters (C64-ROM-font), paginagroot als het origineel. End-to-end
+      getest in VICE: verhaal → plaatje → menu → start.
+      Afwijkingen t.o.v. het origineel: hoofdletters i.p.v. gemengd; R/V/W
+      (restore, view-demo) doen nog niets; Q/T gaan naar het titelplaatje;
+      GAME SETUP, demo en opslaan komen later.
 - [ ] Levelkaarten (`CAMP 1` enz.) nabouwen.
 - [ ] Alles in de scrollmotor van het spel (de bestaande `src/`) weergeven.
 

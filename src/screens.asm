@@ -1,9 +1,12 @@
 // =====================================================================
-//  The text screens and the order of the game:
-//  intro -> title -> (episode card -> level -> level cleared) x 3
-//  -> ending; game over -> title.
+//  The screens and the order of the game, as close as possible to the
+//  original Duke Nukem shareware (1991) on the PC:
+//  story -> title picture -> main menu -> (episode card -> level ->
+//  level cleared) -> ending; game over -> title.
 //  Text screens: hires characters, the upper case ROM font copied to
 //  TFONT, screen SCR0. A raster IRQ at line 250 plays the music.
+//  The title picture is a Koala bitmap (tools/kla_pack.py) unpacked
+//  into $6000/$4800/$d800 and shown with a frame IRQ.
 // =====================================================================
 
 .label TFONT    = $7800
@@ -12,33 +15,42 @@
 
 // ---------------------------------------------------------------------
 gameFlow: {
-#if SCREEN
-        // test: show one screen and stay there (:SCREEN=1-6)
-        .var SC = cmdLineVars.get("SCREEN").asNumber()
-        jsr gameInit
+        // test: show one screen and stay there (:SCREEN=1-12). Let op:
+        // `#if SCREEN` Bestaat niet: cmdLineVars komen alleen aan via
+        // cmdLineVars.get.
+        .var SCvar = cmdLineVars.get("SCREEN")
+        .if (SCvar != null) {
+        .var SC = SCvar.asNumber()
         lda #7
         sta health
-        .if (SC == 1) jsr intro
+        .if (SC == 1) jsr storyPages
         .if (SC == 2) jsr titleScreen
         .if (SC == 3) jsr cardScreen
         .if (SC == 4) jsr clearedScreen
         .if (SC == 5) jsr gameOverScreen
         .if (SC == 6) jsr ending
+        .if (SC == 7) jsr orderPages
+        .if (SC == 8) jsr instrPage
+        .if (SC == 9) jsr dialogues
+        .if (SC == 10) jsr mainMenu
+        .if (SC == 11) jsr highPage
+        .if (SC == 12) jsr credPage
         jmp *
-#endif
+        }
 #if !AUTO
-        jsr intro
+        jsr storyPages
 #endif
 title:
 #if !AUTO
         jsr titleScreen
 #endif
         jsr gameInit
-#if START_LEVEL
-        .var SL = cmdLineVars.get("START_LEVEL").asNumber()
+        .var SLvar = cmdLineVars.get("START_LEVEL")
+        .if (SLvar != null) {
+        .var SL = SLvar.asNumber()
         lda #SL
         sta level
-#endif
+                }
 lvl:
 #if !AUTO
         jsr cardScreen
@@ -72,15 +84,23 @@ textMode: {
         sta $d01d
         sta $d01c
         sta $d010
+        sta $d020
+        sta $d021
+        sta picMode             // tekstschermen mogen de registers weer
         lda #<irqText
         sta $fffe
         lda #>irqText
         sta $ffff
         lda #LFRAME
         sta $d012
+        lda #$81               // master + raster; de andere
+        sta $d01a                // bronnen laten VICE-­pending
+        ldx #8                   // bits zetten die nooit
+clr9:   asl $d019                // wissen: oud vies eruit
+        dex
+        bne clr9
         lda #1
-        sta $d01a
-        asl $d019
+        sta $d015               // raster-IRQ aan
         cli
         ldx #0
 !:      lda #$20
@@ -88,7 +108,7 @@ textMode: {
         sta SCR0+$100,x
         sta SCR0+$200,x
         sta SCR0+$2e8,x
-        lda #1
+        lda #0
         sta $d800,x
         sta $d900,x
         sta $da00,x
@@ -104,13 +124,16 @@ irqText: {
         pha
         tya
         pha
+        lda picMode             // a bitmap owns the registers now
+        bne snd
         lda #$1b
         sta $d011
         lda #$08
         sta $d016
         lda #$2e                // screen $4800, characters $7800
         sta $d018
-        lda tEn
+snd:
+        lda #1
         sta $d015
         jsr soundTick
         inc frameF
@@ -173,6 +196,93 @@ waitFire: {
 yes:    sec
         rts
 wfT:    .byte 0, 0
+}
+
+// De C64-toetsen: de KERNAL-ROM staat uit, dus er is geen GETIN.
+// The menu keys come from two places: the keyboard buffer at $c6 (what
+// the test harness pokes, and what typing leaves under the default map)
+// and a hand scan of the CIA matrix: columns strobed low on port B, the
+// row read on port A (a pressed row reads 0). Fire is on PA4.
+keyFlush: {
+        lda #0
+        sta $c6
+        rts
+}
+// the pressed key, 0 for none: from the buffer or from the matrix scan.
+// Let op: de fire-lijn van joystick 2 (PA4) zweft op een emulator zonder
+// aangesloten joystick en gaat dus NIET meelezen; de motor leest hem zelf.
+getKey: {
+        lda $c6
+        bne fromBuf
+        jmp keyScan
+fromBuf:
+        lda $0277
+        ldx $c6              // shift the rest of the buffer one forward
+        cpx #1
+        beq fb0
+        pha
+fbsh:   dex
+        beq fb1
+        lda $0277,x
+        sta $0276,x
+        jmp fbsh
+fb1:    pla
+fb0:    dec $c6
+        cmp #0                  // dec heeft Z verpest
+        rts
+}
+scT:    .byte $DF, $FD, $BF, $DF, $BF, $EF, $BF, $FD, $EF
+rmT:    .byte $02, $10, $10, $08, $04, $04, $80, $01, $80
+chT:    .byte 'S', 'I', 'O', 'H', 'T', 'C', 'Q', 13, ' '
+keyScan: {
+        lda $dc02
+        pha
+        lda $dc03
+        pha
+        lda $dc01
+        pha
+        lda #0
+        sta $dc02             // port A: rijen, input
+        lda #$ff
+        sta $dc03             // port B: kolommen, output
+        ldx #8
+ks:     lda scT,x
+        sta $dc01             // deze kolom naar beneden
+        nop
+        nop
+        lda $dc00
+        eor #$ff
+        and rmT,x
+        bne hit
+        dex
+        bpl ks
+        pla                   // de CIA-standen terug: net andersom dan ze
+        sta $dc01             // zijn neergelegd
+        pla
+        sta $dc03
+        pla
+        sta $dc02
+        lda #0
+        rts
+hit:    lda chT,x
+        sta keyTmp
+        pla
+        sta $dc01
+        pla
+        sta $dc03
+        pla
+        sta $dc02
+        lda keyTmp
+        rts
+keyTmp: .byte 0
+}
+// wait for fire or any of the scanned keys
+waitKey: {
+        lda #1
+        jsr waitFrames
+        jsr getKey
+        beq waitKey
+        rts
 }
 
 // print a list: (row, column, colour, text, 0) ... $ff
@@ -323,35 +433,32 @@ posAt: {
 }
 
 // ---------------------------------------------------------------------
-intro: {
+// the original intro, straight out of DN1.EXE: the story (two pages)
+// and the keyboard controls
+storyPages: {
         jsr textMode
         lda #SONG_TITLE
         jsr musicStart
-        ldx #<page1
-        ldy #>page1
-        jsr page
-        ldx #<page2
-        ldy #>page2
-        jsr page
-        ldx #<page3
-        ldy #>page3
-        jmp page
-page:   txa
-        pha
-        tya
-        pha
-        jsr clear
-        pla
-        tay
-        pla
-        tax
-        jsr typeText
-        ldx #<pressFire
-        ldy #>pressFire
+        ldx #<story1
+        ldy #>story1
         jsr print
-        lda #0
-        jmp waitFire
-clear:  ldx #0
+        jsr keyFlush
+        jsr waitKey
+        jsr clrScr
+        ldx #<story2
+        ldy #>story2
+        jsr print
+        jsr keyFlush
+        jsr waitKey
+        jsr clrScr
+        ldx #<controls
+        ldy #>controls
+        jsr print
+        jsr keyFlush
+        jsr waitKey
+        rts
+}
+clrScr: ldx #0
         lda #$20
 !:      sta SCR0,x
         sta SCR0+$100,x
@@ -359,67 +466,630 @@ clear:  ldx #0
         sta SCR0+$2e8,x
         inx
         bne !-
-        lda #$1b                // screen on
-        sta $d011
         rts
-}
-page1:  .byte 5, 4, 13
-        .text "THE YEAR IS 2097."
-        .byte 0, 8, 4, 1
-        .text "ONE NIGHT A CHEMICAL PLANT ON THE"
-        .byte 0, 10, 4, 1
-        .text "EDGE OF THE WASTELAND BURST OPEN."
-        .byte 0, 12, 4, 1
-        .text "A GREEN POISON SPREAD OVER THE LAND,"
-        .byte 0, 14, 4, 1
-        .text "AND WHAT IT TOUCHED, IT CHANGED."
+
+story1:
+        .byte 2, 0, 15
+        .text "                THE STORY               "
+        .byte 0, 3, 0, 15
+        .text "THE YEAR IS 1997.  DOCTOR PROTON AND HIS"
+        .byte 0, 4, 0, 15
+        .text " ARMY OF TECHBOTS HAVE TAKEN CONTROL OF "
+        .byte 0, 5, 0, 15
+        .text "EARTH'S LARGEST CITY.   ONCE A RESPECTED"
+        .byte 0, 6, 0, 15
+        .text "   GENIUS AND SCIENTIST, DR. PROTON"
+        .byte 0, 7, 0, 15
+        .text "(HE CHANGED HIS NAME FROM BLUNDERWITZ"
+        .byte 0, 8, 0, 15
+        .text "EARLY IN HIS CAREER) DECIDED HE COULD"
+        .byte 0, 9, 0, 15
+        .text "   RULE EARTH WITH A NEW WORLD ORDER."
+        .byte 0, 10, 0, 15
+        .text "AFTER A TERRIBLE RADIATION ACCIDENT THAT"
+        .byte 0, 11, 0, 15
+        .text "ALTERED HIS BRAIN,  DR. PROTON TOOK TO"
+        .byte 0, 12, 0, 15
+        .text "  THE UNDERWORLD AND DEVELOPED AN ARMY"
+        .byte 0, 13, 0, 15
+        .text " OF ADVANCED ROBOTS -- CALLED TECHBOTS."
+        .byte 0, 14, 0, 15
+        .text "THE TECHBOTS ARE EXTREMELY DANGEROUS,"
+        .byte 0, 15, 0, 15
+        .text " AND GUARD DR. PROTON'S SECRET HIDEOUT."
+        .byte 0, 16, 0, 15
+        .text "   EVERY ATTEMPT BY THE MILITARY TO"
+        .byte 0, 17, 0, 15
+        .text " OVERCOME DR. PROTON ENDED IN DISASTER."
+        .byte 0, 18, 0, 15
+        .text "   IT SEEMS DR. PROTON'S PLAN TO RULE"
+        .byte 0, 19, 0, 15
+        .text "        EARTH IS WELL UNDERWAY..."
+        .byte 0, 21, 0, 15
+        .text "             PRESS ANY KEY.             "
         .byte 0, $ff
-page2:  .byte 5, 4, 13
-        .text "KAEL"
-        .byte 0, 8, 4, 1
-        .text "A HUNTER FROM THE WASTELAND, LOST"
-        .byte 0, 10, 4, 1
-        .text "HIS VILLAGE TO THE POISON. HE PUT ON"
-        .byte 0, 12, 4, 1
-        .text "HIS HELMET, TOOK HIS GUN AND SET OUT"
-        .byte 0, 14, 4, 1
-        .text "TO FIND WHERE IT COMES FROM."
+story2:
+        .byte 2, 0, 15
+        .text "                THE STORY               "
+        .byte 0, 3, 0, 15
+        .text "   SELF-PROCLAIMED HERO DUKE NUKUM IS   "
+        .byte 0, 4, 0, 15
+        .text "   EARTH'S FINAL CHANCE. HIRED BY THE   "
+        .byte 0, 5, 0, 15
+        .text "    CIA, DUKE HAS ORDERS TO STOP DR.    "
+        .byte 0, 6, 0, 15
+        .text "    PROTON AND RID THE WORLD OF THIS    "
+        .byte 0, 7, 0, 15
+        .text "  LATEST MADMAN.  ARMED ONLY WITH HIS   "
+        .byte 0, 8, 0, 15
+        .text "  PISTOL AND HIS CAN-DO ATTITUDE, DUKE  "
+        .byte 0, 9, 0, 15
+        .text "  IS THE ONE PERSON WHO MIGHT STAND A   "
+        .byte 0, 10, 0, 15
+        .text "            CHANCE OF SUCCESS.          "
+        .byte 0, 12, 0, 15
+        .text "            PRESS ANY KEY.              "
         .byte 0, $ff
-page3:  .byte 5, 4, 13
-        .text "THE TRAIL"
-        .byte 0, 8, 4, 1
-        .text "LEADS ACROSS THE RUINED SURFACE,"
-        .byte 0, 10, 4, 1
-        .text "DOWN INTO THE DEPTHS, AND UP TO"
-        .byte 0, 12, 4, 1
-        .text "STATION RAZE-7, WHERE SOMEONE TURNS"
-        .byte 0, 14, 4, 1
-        .text "THE POISON INTO A WEAPON."
-        .byte 0, 17, 4, 5
-        .text "FOLLOW THE VENOM TRAIL."
-        .byte 0, $ff
-pressFire: .byte 22, 12, 11
-        .text "PRESS FIRE"
+controls:
+        .byte 2, 0, 15
+        .text "           KEYBOARD CONTROLS            "
+        .byte 0, 4, 0, 15
+        .text " THE FOLLOWING KEYS CONTROL DUKE:       "
+        .byte 0, 5, 0, 15
+        .text "   LEFT ARROW  - MOVE LEFT              "
+        .byte 0, 6, 0, 15
+        .text "   RIGHT ARROW - MOVE RIGHT             "
+        .byte 0, 7, 0, 15
+        .text "   CTRL        - JUMP UPWARD            "
+        .byte 0, 8, 0, 15
+        .text "   ALT         - FIRE NUCLEAR PISTOL    "
+        .byte 0, 10, 0, 15
+        .text " THE UP ARROW IS THE ACTION KEY, WHICH  "
+        .byte 0, 11, 0, 15
+        .text " WILL ENABLE DUKE TO:                   "
+        .byte 0, 12, 0, 15
+        .text "   1) ACTIVATE ELEVATORS, TELEPORTERS,  "
+        .byte 0, 13, 0, 15
+        .text "      AND TIME MACHINES.                "
+        .byte 0, 14, 0, 15
+        .text "   2) READ NOTES OR MONITORS.           "
+        .byte 0, 15, 0, 15
+        .text "   3) OPEN DOORS.                       "
+        .byte 0, 16, 0, 15
+        .text "   4) INSERT ACCESS CARDS, KEYS, AND    "
+        .byte 0, 17, 0, 15
+        .text "      OTHER USEFUL OBJECTS.             "
+        .byte 0, 19, 0, 15
+        .text " NOTE: WHEN DUKE HAS THE GRAPPLING      "
+        .byte 0, 20, 0, 15
+        .text " HOOKS THE UP ARROW WILL SWING HIM      "
+        .byte 0, 21, 0, 15
+        .text " ABOVE A LEDGE IF THERE IS ROOM.        "
+        .byte 0, 23, 0, 15
+        .text "            PRESS ANY KEY.              "
         .byte 0, $ff
 
 // ---------------------------------------------------------------------
 titleScreen: {
+        jsr titlePic
+        jsr mainMenu
+        rts
+}
+
+// the title screen: the original picture, a Koala bitmap packed by
+// tools/kla_pack.py, shown in multicolor bitmap mode at $6000
+titlePic: {
         jsr textMode
-        lda songNow             // the intro's music goes on; else it starts
+        lda songNow             // the story's music goes on; else it starts
         cmp #SONG_TITLE
         bne go
         lda mOn
-        bne !+
+        bne play
 go:     lda #SONG_TITLE
         jsr musicStart
-!:      jsr drawLogo
-        ldx #<titleText
-        ldy #>titleText
+play:   lda #<klaTitle
+        sta klaSrc
+        lda #>klaTitle
+        sta klaSrc+1
+        jsr klaDecode           // bitmap, screen, colours and $d021
+        lda #0
+        sta $d020
+        sta tEn
+        sta $d015
+        lda #$28                // bitmap $6000, schermcodes $4800
+        sta $d018
+        lda #$d8                // multicolour-bitmode (mmc)
+        sta $d016
+        lda #$3b                // bitmode, 25 regels, display aan
+        sta $d011               // let op: bit5 = raster-bit8, dus de
+        lda #$14                // frame-IRQ moet nu op lijn 256+20 vallen
+        sta $d012
+        lda #1                  // irqText mag de registers nu niet meer
+        sta picMode             // terugschrijven naar textmode
+        lda #1
+        sta $d015               // frame-IRQ aan: muziek en frameF
+        // de frame-IRQ van de motor doet frameF en de muziek
+        jsr keyFlush
+        jsr waitKey
+        lda #0
+        sta picMode
+        jsr fontInit            // the bitmap stood where the font lives
+        rts
+}
+
+// unpack klaTitle: bitmap -> MAP ($6000), screen -> SCR0, colours ->
+// $d800, and the background colour -> $d021
+klaDecode: {
+        lda #<MAP
+        sta klaDst
+        lda #>MAP
+        sta klaDst+1
+        jsr klaSec
+        lda #<SCR0
+        sta klaDst
+        lda #>SCR0
+        sta klaDst+1
+        jsr klaSec
+        lda #0
+        sta klaDst
+        lda #$d8
+        sta klaDst+1
+        jsr klaSec
+        ldy #0
+        lda (klaSrc),y
+        sta $d021
+        rts
+klaSec: ldy #0
+        lda (klaSrc),y
+        sta klaCnt
+        iny
+        lda (klaSrc),y
+        sta klaCnt+1
+        jsr kAdv2
+        ldx #0
+        stx klaGot
+        stx klaGot+1
+seco:   lda klaGot
+        cmp klaCnt
+        lda klaGot+1
+        sbc klaCnt+1
+        bcs endsec
+        ldy #0
+        lda (klaSrc),y
+        jsr kAdv1
+        cmp #0
+        bmi isrun
+        clc
+        adc #1
+        sta klaTmp
+iscp:   ldy #0
+        lda (klaSrc),y
+        jsr kAdv1
+        jsr kPut
+        dec klaTmp
+        bne iscp
+        jmp seco
+isrun:  and #$7f
+        clc
+        adc #2
+        sta klaTmp
+        ldy #0
+        lda (klaSrc),y
+        jsr kAdv1
+        sta klaVal
+isfl:   lda klaVal
+        jsr kPut
+        dec klaTmp
+        bne isfl
+        jmp seco
+endsec: rts
+kPut:   ldy #0
+        sta (klaDst),y
+        inc klaDst
+        bne kP2
+        inc klaDst+1
+kP2:    rts
+kAdv1:  inc klaSrc
+        bne kA1
+        inc klaSrc+1
+kA1:    inc klaGot
+        bne kA2
+        inc klaGot+1
+kA2:    rts
+kAdv2:  jsr kAdv1
+        jmp kAdv1
+}
+
+// the original main menu; on the C64 there is no save, no demo and no
+// DOS: R, G, P and V do nothing and Q returns to the title screen
+mainMenu: {
+        jsr textMode
+        jsr keyFlush
+        ldx #<menuText
+        ldy #>menuText
         jsr print
-        ldx #17
-        lda #22
+menu:   lda #1
+        jsr waitFrames
+        jsr getKey
+        beq menu
+        cmp #'S'
+        beq begin
+        cmp #'I'
+        beq goInstr
+        cmp #'O'
+        beq goOrder
+        cmp #'H'
+        beq goHigh
+        cmp #'T'
+        beq goTitle
+        cmp #'C'
+        beq goCred
+        cmp #'Q'
+        beq goTitle
+        jmp menu
+goInstr: jsr instrPage
+        jmp mainMenu
+goOrder: jsr orderPages
+        jmp mainMenu
+goHigh: jsr highPage
+        jmp mainMenu
+goCred: jsr credPage
+        jmp mainMenu
+goTitle: jsr titlePic
+        jmp mainMenu
+begin:  lda #0
+        jmp musicStop
+}
+menuText:
+        .byte 3, 11, 7
+        .text "DUKE MAIN MENU"
+        .byte 0, 4, 11, 7
+        .text "--------------"
+        .byte 0, 6, 9, 15
+        .text "S)START A NEW GAME"
+        .byte 0, 7, 9, 15
+        .text "R)ESTORE AN OLD GAME"
+        .byte 0, 8, 9, 15
+        .text "I)INSTRUCTIONS"
+        .byte 0, 9, 9, 15
+        .text "O)ORDERING INFORMATION"
+        .byte 0, 10, 9, 15
+        .text "G)GAME SETUP"
+        .byte 0, 11, 9, 15
+        .text "H)HIGH SCORES"
+        .byte 0, 12, 9, 15
+        .text "P)PREVIEWS/MAIN DEMO!"
+        .byte 0, 13, 9, 15
+        .text "V)VIEW USER DEMO"
+        .byte 0, 14, 9, 15
+        .text "T)TITLE SCREEN"
+        .byte 0, 15, 9, 15
+        .text "C)CREDITS"
+        .byte 0, 16, 9, 15
+        .text "Q)QUIT"
+        .byte 0, 19, 12, 12
+        .text "PRESS S OR FIRE"
+        .byte 0, $ff
+
+.var klaBin = LoadBinary("assets/pc/titel_mc.bin")
+klaTitle:
+        .fill klaBin.getSize(), klaBin.get(i)
+
+// ---------------------------------------------------------------------
+// before each level: the original episode card, the meeting with
+// Dr. Proton and the messages of the intermezzos
+cardScreen: {
+        jsr textMode
+        jsr musicStop
+        ldx level
+        bne other
+        ldx #<missionCard
+        ldy #>missionCard
+        jsr print
+        jsr keyFlush
+        jsr waitKey
+        jmp dialogues
+other:  cpx #1
+        ldx #<cut1
+        ldy #>cut1
+        beq shown
+        ldx #<cut2
+        ldy #>cut2
+shown:  stx txP
+        sty txP+1
+        ldx #10
+        lda #15
+        jsr centLines
+        ldx #<pressAny
+        ldy #>pressAny
+        jsr print
+        jsr keyFlush
+        jmp waitKey
+}
+dialogues: {
+        ldx #<talk1
+        ldy #>talk1
+        stx txP
+        sty txP+1
+        ldx #11
+        lda #15
+        jsr centLines
+        jsr keyFlush
+        jsr waitKey
+        jsr clrScr
+        ldx #<talk2
+        ldy #>talk2
+        stx txP
+        sty txP+1
+        ldx #11
+        lda #15
+        jsr centLines
+        jsr keyFlush
+        jsr waitKey
+        rts
+}
+missionCard:
+        .byte 2, 0, 15
+        .text "      EPISODE ONE:  SHRAPNEL CITY       "
+        .byte 0, 3, 0, 15
+        .text "  YOUR MISSION AS DUKE NUKUM:  A PLANE  "
+        .byte 0, 4, 0, 15
+        .text " WILL FLY OVER DR. PROTON'S SIEGED CITY "
+        .byte 0, 5, 0, 15
+        .text "   AND DROP DUKE ON A HUGE SKYSCRAPER.  "
+        .byte 0, 6, 0, 15
+        .text " DUKE MUST PROCEED TO DR. PROTON'S WELL "
+        .byte 0, 7, 0, 15
+        .text " GUARDED HIDEOUT BELIEVED TO BE HIDDEN  "
+        .byte 0, 8, 0, 15
+        .text "  DEEP UNDERGROUND. DR. PROTON MUST BE  "
+        .byte 0, 9, 0, 15
+        .text "    STOPPED OR THE WORLD IS DOOMED!     "
+        .byte 0, 11, 0, 15
+        .text "             PRESS ANY KEY.             "
+        .byte 0, $ff
+pressAny:
+        .byte 20, 13, 15
+        .text "PRESS ANY KEY."
+        .byte 0, $ff
+talk1:  .text "SO YOU'RE THE PITIFUL"
+        .byte 0
+        .text "HERO THEY SENT TO STOP"
+        .byte 0
+        .text "ME.  I, DR. PROTON, WILL"
+        .byte 0
+        .text "SOON RULE THE WORLD!"
+        .byte 0
+        .byte $ff
+talk2:  .text "YOU'RE WRONG, PROTON"
+        .byte 0
+        .text "BREATH.  I'LL BE DONE"
+        .byte 0
+        .text "WITH YOU AND STILL HAVE"
+        .byte 0
+        .text "TIME TO WATCH OPRAH!"
+        .byte 0
+        .byte $ff
+cut1:   .text "SURPRISE DUKE, I'LL BE"
+        .byte 0
+        .text "TRACKING YOUR EVERY MOVE"
+        .byte 0
+        .text "WITH MY SECURITY CAMERA"
+        .byte 0
+        .text "SYSTEM!"
+        .byte 0
+        .byte $ff
+cut2:   .text "ON THE NEXT LEVEL YOU'LL"
+        .byte 0
+        .text "NEED TO FIND A SPECIAL"
+        .byte 0
+        .text "ACCESS CARD THAT LOOKS"
+        .byte 0
+        .text "LIKE A COMPUTER BOARD."
+        .byte 0
+        .byte $ff
+
+// one line, 0, the next line, ... $ff: centred from row X in colour A
+centLines: {
+        stx clRow
+        sta clCol
+cnext:  ldy #0
+        lda (txP),y
+        cmp #$ff
+        beq cdone
+        ldy #0
+clen:   lda (txP),y
+        beq cput
+        iny
+        bne clen
+cput:   sty clLen
+        lda #40
+        sec
+        sbc clLen
+        lsr
+        ldx clRow
         jsr posAt
-        lda score               // the high score
+        ldy #0
+cwrite: lda (txP),y
+        beq cadv
+        sta (scP),y
+        lda clCol
+        sta (coP),y
+        iny
+        bne cwrite
+cadv:   tya
+        clc
+        adc txP
+        sta txP
+        bcc cad2
+        inc txP+1
+cad2:   inc clRow
+        jmp cnext
+cdone:  rts
+clRow:  .byte 0
+clLen:  .byte 0
+clCol:  .byte 0
+}
+
+// the two ordering-information pages of the shareware
+orderPages: {
+        jsr textMode
+        ldx #<order1
+        ldy #>order1
+        jsr print
+        jsr keyFlush
+        jsr waitKey
+        jsr clrScr
+        ldx #<order2
+        ldy #>order2
+        jsr print
+        jsr keyFlush
+        jsr waitKey
+        rts
+}
+order1:
+        .byte 1, 0, 7
+        .text "          ORDERING INFORMATION"
+        .byte 0, 3, 0, 15
+        .text "      DUKE NUKUM CONSISTS OF THREE"
+        .byte 0, 4, 0, 15
+        .text "    UNIQUE AND CHALLENGING EPISODES!"
+        .byte 0, 5, 0, 15
+        .text " EPISODE ONE:    SHRAPNEL CITY"
+        .byte 0, 6, 0, 15
+        .text " EPISODE TWO:    MISSION: MOONBASE"
+        .byte 0, 7, 0, 15
+        .text " EPISODE THREE:  TRAPPED IN THE FUTURE!"
+        .byte 0, 8, 0, 15
+        .text "  YOU CAN ORDER EACH EPISODE FOR $15."
+        .byte 0, 9, 0, 15
+        .text "  OR FOR ONLY $30, YOU'LL RECEIVE ALL"
+        .byte 0, 10, 0, 15
+        .text "     THREE EPISODES, AND ALSO GET:"
+        .byte 0, 11, 0, 15
+        .text " 1) THE "
+        .byte $22
+        .text "SECRET HINTS AND TIPS"
+        .byte $22
+        .text " SHEET!"
+        .byte 0, 12, 0, 15
+        .text " 2) A "
+        .byte $22
+        .text "CHEAT MODE"
+        .byte $22
+        .text " PASSWORD THAT WILL"
+        .byte 0, 13, 0, 15
+        .text "    GIVE YOU FULL FIREPOWER AND ALL THE"
+        .byte 0, 14, 0, 15
+        .text "    KEYS TO EACH LEVEL!"
+        .byte 0, 15, 0, 15
+        .text " 3) SEVERAL HOT NEW BONUS GAMES!"
+        .byte 0, 16, 0, 15
+        .text "   EACH EPISODE IS SET IN AN ENTIRELY"
+        .byte 0, 17, 0, 15
+        .text " NEW LOCATION, WITH EXCITING CHALLENGES"
+        .byte 0, 18, 0, 15
+        .text " AND OF COURSE, MORE ADVENTURE THAN ANY"
+        .byte 0, 19, 0, 15
+        .text "       HUMAN CAN POSSIBLY HANDLE!"
+        .byte 0, 21, 0, 12
+        .text "  PRESS ANY KEY FOR MORE INFORMATION..."
+        .byte 0, $ff
+order2:
+        .byte 1, 0, 7
+        .text "          ORDERING INFORMATION"
+        .byte 0, 3, 0, 15
+        .text "  ORDER NOW BY SENDING A CHECK OR MONEY"
+        .byte 0, 4, 0, 15
+        .text "   ORDER FOR $30 (ADD $3 SHIPPING) TO:"
+        .byte 0, 5, 0, 15
+        .text "            APOGEE SOFTWARE"
+        .byte 0, 6, 0, 15
+        .text "            P.O. BOX 476389"
+        .byte 0, 7, 0, 15
+        .text "         GARLAND, TX  75047  (USA)"
+        .byte 0, 8, 0, 15
+        .text "  ORDER NOW TOLL FREE:  1-800-852-5659"
+        .byte 0, 9, 0, 15
+        .text "    (VISA AND MASTERCARD ACCEPTED!)"
+        .byte 0, 10, 0, 15
+        .text "   SPECIFY DISK SIZE:  5.25"
+        .byte $22
+        .text " OR 3.5"
+        .byte $22
+        .byte 0, 11, 0, 15
+        .text "  FOREIGN ORDERS: PLEASE READ THE FILE"
+        .byte 0, 12, 0, 15
+        .text "    FOREIGN.DOC TO PLACE YOUR ORDER."
+        .byte 0, 13, 0, 15
+        .text " ORDER TODAY AND CONTINUE YOUR EXCITING"
+        .byte 0, 14, 0, 15
+        .text " ADVENTURES AS DUKE NUKUM.  ONCE AGAIN,"
+        .byte 0, 15, 0, 15
+        .text "  FOR $33 (INCLUDING SHIPPING) YOU'LL"
+        .byte 0, 16, 0, 15
+        .text "  GET ALL THREE UPDATED EPISODES, THE"
+        .byte 0, 17, 0, 15
+        .text "     CHEAT MODE, AND THE HINTS AND"
+        .byte 0, 18, 0, 15
+        .text "       TRICKS SHEET.  THANK YOU!"
+        .byte 0, 20, 0, 15
+        .text "             PRESS ANY KEY.             "
+        .byte 0, $ff
+
+// the in-game help of the original, with a note about the joystick
+instrPage: {
+        jsr textMode
+        ldx #<instrText
+        ldy #>instrText
+        jsr print
+        jsr keyFlush
+        jsr waitKey
+        rts
+}
+instrText:
+        .byte 2, 0, 7
+        .text "      DUKE HELP MENU"
+        .byte 0, 3, 0, 7
+        .text "      --------------"
+        .byte 0, 4, 0, 15
+        .text "      S)AVE A GAME"
+        .byte 0, 5, 0, 15
+        .text "      I)NSTRUCTIONS"
+        .byte 0, 6, 0, 15
+        .text "      G)AME SETUP"
+        .byte 0, 7, 0, 15
+        .text "      H)IGH SCORES"
+        .byte 0, 8, 0, 15
+        .text "    F10) RESTART LEVEL"
+        .byte 0, 10, 0, 15
+        .text "IMPORTANT KEYS:"
+        .byte 0, 11, 0, 15
+        .text "  CTRL - JUMP"
+        .byte 0, 12, 0, 15
+        .text "  ALT  - FIRE"
+        .byte 0, 13, 0, 15
+        .text "  CURSOR KEYS - MOVE MAN"
+        .byte 0, 14, 0, 15
+        .text "  UP CURSOR - ACTION KEY"
+        .byte 0, 16, 0, 12
+        .text "ON C64: JOYSTICK PORT 2"
+        .byte 0, 17, 0, 12
+        .text "FIRE SHOOTS, NO SAVE OR SETUP"
+        .byte 0, 19, 0, 15
+        .text "             PRESS ANY KEY.             "
+        .byte 0, $ff
+
+// the hall of fame; without disk saving a list of one
+highPage: {
+        jsr textMode
+        ldx #<highText
+        ldy #>highText
+        jsr print
+        ldx #6
+        lda #20
+        jsr posAt
+        lda score
         pha
         lda score+1
         pha
@@ -438,205 +1108,48 @@ go:     lda #SONG_TITLE
         sta score+1
         pla
         sta score
-        // Kael, big, next to the text; a wasp drone on the other side
-        lda #SPRPTR+F_STAND
-        sta SCR0+$3f8
-        lda #SPRPTR+F_WASP
-        sta SCR0+$3f9
-        lda #SPR_COL
-        sta $d027
-        lda #E_WASP_COL
-        sta $d028
-        lda #%00000011
-        sta $d017
-        sta $d01d
-        sta $d01c
-        lda #0
-        sta $d010
-        lda #36
-        sta $d000
-        lda #150
-        sta $d001
-        lda #290-256
-        sta $d002
-        lda #150
-        sta $d003
-        lda #%00000010
-        sta $d010
-        lda #%00000011
-        sta tEn
-        lda #$1b
-        sta $d011
-        lda #0
-        sta blinkT
-loop:   lda #1                  // PRESS FIRE blinks
-        jsr waitFrames
-        inc blinkT
-        lda blinkT
-        and #31
-        bne !+
-        ldx #21
-        lda #15
-        jsr posAt
-        ldy #9
-        lda blinkT
-        and #32
-        beq on
-        lda #0
-        beq col
-on:     lda #7
-col:    sta (coP),y
-        dey
-        bpl col
-!:      lda blinkT              // the wasp bobs
-        lsr
-        lsr
-        and #15
-        tax
-        lda bobT,x
-        clc
-        adc #150
-        sta $d003
-        jsr fireEdge
-        bcc loop
-        lda #0
-        sta tEn
-        jmp musicStop
-blinkT: .byte 0
+        ldx #<pressAny
+        ldy #>pressAny
+        jsr print
+        jsr keyFlush
+        jsr waitKey
+        rts
 }
-titleText:
-        .byte 13, 9, 15
-        .text "A HUNT ALONG THE POISON"
-        .byte 0, 17, 12, 12
-        .text "HI-SCORE"
-        .byte 0, 21, 15, 7
-        .text "PRESS FIRE"
-        .byte 0, 23, 6, 12
-        .text "JOYSTICK PORT 2  FIRE SHOOTS"
-        .byte 0, 24, 8, 12
-        .text "DOWN+FIRE DROPS DYNAMITE"
+highText:
+        .byte 2, 12, 7
+        .text "HIGH SCORE"
+        .byte 0, 3, 12, 7
+        .text "----------"
+        .byte 0, 6, 8, 15
+        .text "1. DUKE NUKUM"
         .byte 0, $ff
 
-// the logo: block letters, 5 x 5 each
-.var glyphs = Hashtable()
-.eval glyphs.put("V", List().add("#...#", "#...#", "#...#", ".#.#.", "..#.."))
-.eval glyphs.put("E", List().add("#####", "#....", "####.", "#....", "#####"))
-.eval glyphs.put("N", List().add("#...#", "##..#", "#.#.#", "#..##", "#...#"))
-.eval glyphs.put("O", List().add(".###.", "#...#", "#...#", "#...#", ".###."))
-.eval glyphs.put("M", List().add("#...#", "##.##", "#.#.#", "#...#", "#...#"))
-.eval glyphs.put("T", List().add("#####", "..#..", "..#..", "..#..", "..#.."))
-.eval glyphs.put("R", List().add("####.", "#...#", "####.", "#..#.", "#...#"))
-.eval glyphs.put("A", List().add(".###.", "#...#", "#####", "#...#", "#...#"))
-.eval glyphs.put("I", List().add(".###.", "..#..", "..#..", "..#..", ".###."))
-.eval glyphs.put("L", List().add("#....", "#....", "#....", "#....", "#####"))
-.function logoRow(word, r) {
-    .var s = List()
-    .for (var k=0; k<word.size(); k++) {
-        .var g = glyphs.get(word.substring(k, k+1)).get(r)
-        .for (var c=0; c<5; c++) .eval s.add(g.substring(c, c+1) == "#" ? $a0 : $20)
-        .eval s.add($20)
-    }
-    .return s
-}
-.macro Logo() {
-        .var cols = List().add(13, 13, 5, 5, 5, 7, 8, 8, 10, 2)
-        .for (var r=0; r<10; r++) {
-            .var row = logoRow(r < 5 ? "VENOM" : "TRAIL", mod(r, 5))
-            .var y = r < 5 ? 1 + r : 7 + r - 5
-            ldx #row.size()-1
-        !:  lda logoData + r*30,x
-            sta SCR0 + y*40 + 5,x
-            lda #cols.get(r)
-            sta $d800 + y*40 + 5,x
-            dex
-            bpl !-
-        }
-        rts
-logoData:
-        .for (var r=0; r<10; r++) {
-            .var row = logoRow(r < 5 ? "VENOM" : "TRAIL", mod(r, 5))
-            .fill 30, row.get(i)
-        }
-}
-drawLogo: Logo()
-
-// ---------------------------------------------------------------------
-// before each level: the episode's name
-cardScreen: {
+credPage: {
         jsr textMode
-        jsr musicStop
-        ldx level
-        lda lvCardLo,x
-        sta txP
-        lda lvCardHi,x
-        sta txP+1
-        ldx #8                  // three centred lines
-        lda #7
-        jsr line
-        ldx #10
-        lda #13
-        jsr line
-        ldx #14
-        lda #15
-        jsr line
-        ldx #<cardText
-        ldy #>cardText
+        ldx #<credText
+        ldy #>credText
         jsr print
-        ldx #19
-        lda #24
-        jsr posAt
-        jsr printScore
-        ldx #19
-        lda #16
-        jsr posAt
-        lda lives
-        ora #$30
-        ldy #0
-        sta (scP),y
-        lda #1
-        sta (coP),y
-        lda #$1b
-        sta $d011
-        lda #200
-        jmp waitFire
-line:   sta txCol               // the text at txP, centred on row X
-        stx lnRow
-        ldy #0
-!:      lda (txP),y
-        beq !+
-        iny
-        bne !-
-!:      sty lnLen
-        lda #40
-        sec
-        sbc lnLen
-        lsr
-        ldx lnRow
-        jsr posAt
-        ldy #0
-!:      lda (txP),y
-        beq !+
-        sta (scP),y
-        lda txCol
-        sta (coP),y
-        iny
-        bne !-
-!:      iny
-        tya
-        clc
-        adc txP
-        sta txP
-        bcc !+
-        inc txP+1
-!:      rts
-lnRow:  .byte 0
-lnLen:  .byte 0
+        jsr keyFlush
+        jsr waitKey
+        rts
 }
-cardText:
-        .byte 19, 10, 15
-        .text "LIVES"
-        .byte 0, 19, 18, 15
-        .text "SCORE"
+credText:
+        .byte 8, 0, 15
+        .text "     APOGEE SOFTWARE    "
+        .byte 0, 9, 0, 15
+        .text "       PRODUCTIONS      "
+        .byte 0, 10, 0, 15
+        .text "          - - -         "
+        .byte 0, 11, 0, 15
+        .text "        A GAME BY       "
+        .byte 0, 12, 0, 15
+        .text "      TODD REPLOGLE     "
+        .byte 0, 13, 0, 15
+        .text "       VERSION 2.0      "
+        .byte 0, 14, 0, 15
+        .text "   COPYRIGHT  (C) 1991  "
+        .byte 0, 20, 0, 15
+        .text "             PRESS ANY KEY.             "
         .byte 0, $ff
 
 // after a level: a bonus for the health left
@@ -674,7 +1187,7 @@ nob:    ldx #14
         jsr posAt
         jsr printScore
         lda #250
-        jmp waitFire
+        jmp waitKey
 }
 clearText:
         .byte 7, 12, 13
@@ -718,7 +1231,7 @@ gameOverScreen: {
         lda #$1b
         sta $d011
         lda #0
-        jmp waitFire
+        jmp waitKey
 }
 overText:
         .byte 9, 15, 2
@@ -774,7 +1287,7 @@ ending: {
         ldy #>endText2
         jsr print
         lda #0
-        jsr waitFire
+        jsr waitKey
         jmp musicStop
 }
 endText:

@@ -157,6 +157,7 @@ play: {
         inx
         bne !-
         jsr levelLoad
+        jsr levelLoad
         jsr actorsInit
         jsr bossInit
         jsr playerInit
@@ -202,7 +203,7 @@ play: {
         sta $d016
         lda nD018
         sta $d018
-        lda #1
+        lda #$81
         sta $d01a
         asl $d019
         cli

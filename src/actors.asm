@@ -255,8 +255,9 @@ actorsInit: {
 
 // copy the character ROM's first 64 screen codes; some become HUD icons
 fontInit: {
-        lda #$33
-        sta $01
+        sei                     // de KERNAL-vector staat
+        lda #$33                // nu in de ROM: IRQ's
+        sta $01                 // uit tijdens het lezen
         ldx #0
 !:      lda $d000,x
         sta FONT,x
@@ -292,6 +293,7 @@ fontInit: {
         sta FONT+35*8,x
         dex
         bpl !-
+        cli
         rts
 iconSrc: .byte $00, $7e, $7e, $7e, $7e, $7e, $7e, $00   // 27 full block
         .byte $00, $7e, $42, $42, $42, $42, $7e, $00    // 28 empty block

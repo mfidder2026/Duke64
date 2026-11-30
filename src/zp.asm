@@ -49,6 +49,13 @@
 .label coP      = $ac           // 2 bytes: colour RAM position
 .label txCol    = $ae
 .label tEn      = $af           // sprites on in a text screen
+.label klaSrc   = $b0           // 2 bytes: the packed title being read
+.label klaDst   = $b2           // 2 bytes: where its bytes land
+.label klaCnt   = $b4           // 2 bytes: packed length of a section
+.label klaGot   = $b6           // 2 bytes: packed bytes read so far
+.label klaTmp   = $b8           // 1: run or literal length
+.label klaVal   = $b9           // 1: byte to repeat
+.label picMode  = $ba           // 1: a bitmap owns the VIC registers
 
 // actors.asm
 .label aXL      = $56           // place: world position
