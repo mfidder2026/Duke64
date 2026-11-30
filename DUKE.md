@@ -16,8 +16,8 @@ Onderzocht en gevalideerd met de originele schermkop `dn1title.jpg` van de Apoge
 | `END.DN1`  | eindscherm (atoom-stad, maan) | idem vier banen |
 | `CREDITS.DN1` | credits | idem vier banen |
 | `BADGUY.DN1` | vijand-praten | idem vier banen |
-| `WORLDAL*.DN1` | intro-animatie per level? (streepjes bij het uitpakken) | RLE-twee-talig, nog niet zeker |
-| `ANIM*/BACK*/MAN*` | level-tekenlagen | nog geen indeling gevonden |
+| `WORLDAL*.DN1` | level-kaart van level 1..12/C | **Opgelost: ruwe tegelkaart** — 128x90 tegels x 16-bits LE |
+| `ANIM*/BACK*/MAN*` (+`SOLID* OBJECT* BORDER NUMBERS`) | tegel- en spritegrafiek | **Opgelost** — zie hieronder |
 | `DUKE1-B/DN1` | level-kaart 1 | LZW, nog geen uitpakker |
 | `DN1.EXE` | spel + alle tekst | LZEXE 0.91; **uitgepakt** → `pc-original/unpacked/DN1.EXE` |
 | `FONT1/FONT2` | eigen karakters (8x8) | ongecomprimeerd |
@@ -31,6 +31,31 @@ opeenvolgende banen van 8000 bytes (baan 0..3). Eén byte van een baan = 8 pixel
 standaard BIOS-palette. Het C64-spel bootst dit na in multicolor-bitmap (Koala); de
 convertor kiest per tekenblok twee inktkleuren en lost het EGA-palette op in de 16
 C64-kleuren. Zie `tools/dn1.py`.
+
+### Levelkaart en tegelgrafiek (WORLDAL + de tegelsets)
+
+Ontdekt via de originele spelcode (vrijwel na: FreeNukum, `fn_level.c`/`fn_tile.c`,
+gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deuren):
+
+* `WORLDALn.DN1` = 23040 bytes, exact: een kaart van **128 x 90** tegels van 16x16 px,
+  elke tegel een 16-bits little-endian waarde `V`; 0 = leeg. Tegelindex = `V >> 5`
+  (0x80 = index 4 tot 0x2fe0 = 239). `V >= 0x1800` = vaste grond; tussenliggende
+  waarden (`0x0080`, `0x0100`, …) zetten acteurs (tekst, flitslicht, camera's) neer.
+* De plaatjes staan in bestanden die in deze volgorde één cache vormen
+  (vrije vertaling uit de broncode): `BACK0..3` (achtergrond 0..191), `SOLID0..3`
+  (vaste grond 192..383), `ANIM0..5` (animatie 384..671), `OBJECT0..2` (50 stuks,
+  voorwerpen), `MAN0..4` (Duke en vijanden), `FONT1/2` (karakters), `BORDER`, `NUMBERS`.
+  Per BACK/SOLID/ANIM-bestand tellen maar 48 van de 50 opgeslagen tegels (de drempel
+  0x1800 verraadt de 48-sprong).
+* Elk tegelbestand: 3-byte kop {aantal, breedte in eenheden van 8 px, hoogte} en
+  61 of 125 vulbytes (kop is 64 of 128 bytes groot), daarna per tegel
+  `breedte x hoogte` groepjes van 5 bytes = 8 pixels, rij voor rij van links naar
+  rechts: byte 0 dekkingsmasker, daarna blauw, groen, rood, helder; bit 7 = linkse
+  pixel. De bitbanen vormen EGA-kleurindex `rood*4 + groen*2 + blauw + helder*8` in
+  de standaard BIOS-palette.
+* Het spel gebruikt de standaard EGA-palette (geen eigen paletblokken in de EXE);
+  het cyaan in de vullingen is dus echt.
+* Zie `tools/worldal.py` (rendu van kaart én tegelpapier).
 
 ## Voortgang
 
@@ -48,6 +73,9 @@ C64-kleuren. Zie `tools/dn1.py`.
       `mywave82/unlzexe` (C). De simulatie sneed de uitvoer te vroeg af (verkechte
       lengte-veld uit de kop); `unlzexe` levert het echte binnenbestand van 124666 bytes,
       opgeslagen als `pc-original/unpacked/DN1.EXE`.
+- [x] Levelkaartformaat ontrafeld (`tools/worldal.py`): WORLDAL = ruwe 128x90
+      16-bits tegelkaart; alle tegelbestanden gedecodeerd en level 1 tot een
+      herkenbaar plaatje gemaakt (2048x1440). Zie het niveaukaart-hierboven.
 - [x] Alle originele teksten boven water met `tools/dn1_tekst.py` → `docs/dn1-teksten.txt`
       (629 regels): missietekst per episode ("EPISODE ONE: SHRAPNEL CITY"),
       episode-namen, toetsenbordinstellingen, ORDERING-informatie, demo- en hoorteksten.
@@ -60,6 +88,7 @@ C64-kleuren. Zie `tools/dn1.py`.
 ```bash
 S="$HOME/Development/Duke64/.opencode/skills/c64-kickassembler"
 python3 tools/dn1_tekst.py > docs/dn1-teksten.txt                                   # alle EXE-teksten
+python3 tools/worldal.py render pc-original/WORLDAL1.DN1 build/wereld1.png          # level 1 op papier
 python3 tools/dn1.py render pc-original/DN.DN1 build/pc_titel.png      # origineel bekijken
 python3 "$S/c64beeld.py" bitmap build/pc_titel.png assets/pc/titel_mc  # omzetten naar C64
 "$S/build.sh" titel_show.asm                                            # titel op de C64 tonen
