@@ -87,12 +87,32 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
 - [x] Spelvolgorde nabouwd in `src/screens.asm`: intro-teksten (2 pagina's +
       besturing), titelplaatje (Koala-bitmap $6000/$4800/$d800, gepakt door
       `tools/kla_pack.py`), DUKE MAIN MENU, afwachting van `S`; alles in VERDE
-      hoofdletters (C64-ROM-font), paginagroot als het origineel. End-to-end
-      getest in VICE: verhaal → plaatje → menu → start.
+      hoofdletters (C64-ROM-font), paginagroot als het origineel.
       Afwijkingen t.o.v. het origineel: hoofdletters i.p.v. gemengd; R/V/W
       (restore, view-demo) doen nog niets; Q/T gaan naar het titelplaatje;
       GAME SETUP, demo en opslaan komen later.
+- [x] Menu → S → missiekaart → Dr. Proton-gesprek → spel (level renderen,
+      HUD, sprites) end-to-end getest in VICE (2026-11-30, build/g2.png).
+      Twee echte bugs gevonden en hersteld: de menu-toetsen vergeleken
+      SCREENcodes (`.encoding "screencode_upper"`) in plaats van de PETSCII
+      -waarden uit de toetsenbuffer/matrix — S werd opgegeten maar nooit
+      herkend; en `centLines` in `cadv` schoof de tekstpointer naar de
+      0-afsluiter in plaats van erlangs, waardoor elk gesprek na de eerste
+      regel in een lus bleef hangen. Debug-merkers op $0348 (bandbuffer,
+      vrij zolang er niet geladen wordt) in `src/screens.asm`/`src/venom.asm`
+      houden de etappes van het verhaal tot de speel-IRQ in de gaten.
 - [ ] Levelkaarten (`CAMP 1` enz.) nabouwen.
+
+### Valkuilen bij testen (gemeten 2026-11-30)
+- Zonder warp duurt het van-schijf-laden van de 51 KB-prg 10–25 s. Testen
+  die eerder prikken, meten tegen een half geladen BASIC — het eerdere
+  "spookherstart"-gedrag na het menu was niets dan die laadtijd.
+- `c64run.py` leest het scherm op $0400; dit spel tekent op $4800. De
+  afdrukken daarvan zijn dus altijd de oude BASIC-echo: alleen screenshots
+  en monitors `m 48xx …` zijn waarheidsgetrouw.
+- Monitor-lessen: `r` = warm restart (niet om de PC te bemonsteren),
+  `registers` wél veilig; `u` heeftadresnotatie nodig die de socket niet
+  aanvaardt — bytes lezen met `m` en zelf disassembleren.
 - [ ] Alles in de scrollmotor van het spel (de bestaande `src/`) weergeven.
 
 ## Bronnen om te bouwen

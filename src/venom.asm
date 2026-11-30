@@ -157,7 +157,8 @@ play: {
         inx
         bne !-
         jsr levelLoad
-        jsr levelLoad
+        lda #$97              // merk A7: level geladen
+        sta $0348
         jsr actorsInit
         jsr bossInit
         jsr playerInit
@@ -207,6 +208,8 @@ play: {
         sta $d01a
         asl $d019
         cli
+        lda #$98              // merk A8: speel-IRQ aan
+        sta $0348
 
 loop:   lda frameF
         beq loop

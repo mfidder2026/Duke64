@@ -45,6 +45,8 @@ title:
         jsr titleScreen
 #endif
         jsr gameInit
+        lda #$92              // merk A2: gameInit klaar
+        sta $0348
         .var SLvar = cmdLineVars.get("START_LEVEL")
         .if (SLvar != null) {
         .var SL = SLvar.asNumber()
@@ -55,8 +57,13 @@ lvl:
 #if !AUTO
         jsr cardScreen
 #endif
+        lda #$9A              // merk: gesprek door, play begint
+        sta $0348
         jsr play
         lda quit
+        clc
+        adc #$A0              // merk: play terug met quit
+        sta $0348
         cmp #2
         beq over
 #if !AUTO
@@ -233,7 +240,7 @@ fb0:    dec $c6
 }
 scT:    .byte $DF, $FD, $BF, $DF, $BF, $EF, $BF, $FD, $EF
 rmT:    .byte $02, $10, $10, $08, $04, $04, $80, $01, $80
-chT:    .byte 'S', 'I', 'O', 'H', 'T', 'C', 'Q', 13, ' '
+chT:    .byte $53, $49, $4F, $48, $54, $43, $51, 13, $20   // PETSCII: S I O H T C Q ent sp
 keyScan: {
         lda $dc02
         pha
@@ -436,25 +443,24 @@ posAt: {
 // the original intro, straight out of DN1.EXE: the story (two pages)
 // and the keyboard controls
 storyPages: {
+        lda #$90              // merk A0: verhaal begint
+        sta $0348
         jsr textMode
         lda #SONG_TITLE
         jsr musicStart
         ldx #<story1
         ldy #>story1
         jsr print
-        jsr keyFlush
         jsr waitKey
         jsr clrScr
         ldx #<story2
         ldy #>story2
         jsr print
-        jsr keyFlush
         jsr waitKey
         jsr clrScr
         ldx #<controls
         ldy #>controls
         jsr print
-        jsr keyFlush
         jsr waitKey
         rts
 }
@@ -609,7 +615,6 @@ play:   lda #<klaTitle
         lda #1
         sta $d015               // frame-IRQ aan: muziek en frameF
         // de frame-IRQ van de motor doet frameF en de muziek
-        jsr keyFlush
         jsr waitKey
         lda #0
         sta picMode
@@ -704,7 +709,6 @@ kAdv2:  jsr kAdv1
 // DOS: R, G, P and V do nothing and Q returns to the title screen
 mainMenu: {
         jsr textMode
-        jsr keyFlush
         ldx #<menuText
         ldy #>menuText
         jsr print
@@ -712,19 +716,19 @@ menu:   lda #1
         jsr waitFrames
         jsr getKey
         beq menu
-        cmp #'S'
+        cmp #$53                // S
         beq begin
-        cmp #'I'
+        cmp #$49                // I
         beq goInstr
-        cmp #'O'
+        cmp #$4F                // O
         beq goOrder
-        cmp #'H'
+        cmp #$48                // H
         beq goHigh
-        cmp #'T'
+        cmp #$54                // T
         beq goTitle
-        cmp #'C'
+        cmp #$43                // C
         beq goCred
-        cmp #'Q'
+        cmp #$51                // Q
         beq goTitle
         jmp menu
 goInstr: jsr instrPage
@@ -737,7 +741,9 @@ goCred: jsr credPage
         jmp mainMenu
 goTitle: jsr titlePic
         jmp mainMenu
-begin:  lda #0
+begin:  lda #$91              // merk A1: begin
+        sta $0348
+        lda #0
         jmp musicStop
 }
 menuText:
@@ -779,6 +785,8 @@ klaTitle:
 // before each level: the original episode card, the meeting with
 // Dr. Proton and the messages of the intermezzos
 cardScreen: {
+        lda #$93              // merk A3: kaart begint
+        sta $0348
         jsr textMode
         jsr musicStop
         ldx level
@@ -786,9 +794,10 @@ cardScreen: {
         ldx #<missionCard
         ldy #>missionCard
         jsr print
-        jsr keyFlush
         jsr waitKey
         jmp dialogues
+        lda #$94              // merk A4: kaart door
+        sta $0348
 other:  cpx #1
         ldx #<cut1
         ldy #>cut1
@@ -803,10 +812,11 @@ shown:  stx txP
         ldx #<pressAny
         ldy #>pressAny
         jsr print
-        jsr keyFlush
         jmp waitKey
 }
 dialogues: {
+        lda #$95              // merk A5: dialogen
+        sta $0348
         ldx #<talk1
         ldy #>talk1
         stx txP
@@ -814,7 +824,6 @@ dialogues: {
         ldx #11
         lda #15
         jsr centLines
-        jsr keyFlush
         jsr waitKey
         jsr clrScr
         ldx #<talk2
@@ -824,8 +833,9 @@ dialogues: {
         ldx #11
         lda #15
         jsr centLines
-        jsr keyFlush
         jsr waitKey
+        lda #$96              // merk A6: praatjes door
+        sta $0348
         rts
 }
 missionCard:
@@ -917,7 +927,8 @@ cwrite: lda (txP),y
         sta (coP),y
         iny
         bne cwrite
-cadv:   tya
+cadv:   iny                 // voorbij de 0 van deze regel
+        tya
         clc
         adc txP
         sta txP
@@ -937,13 +948,11 @@ orderPages: {
         ldx #<order1
         ldy #>order1
         jsr print
-        jsr keyFlush
         jsr waitKey
         jsr clrScr
         ldx #<order2
         ldy #>order2
         jsr print
-        jsr keyFlush
         jsr waitKey
         rts
 }
@@ -1043,7 +1052,6 @@ instrPage: {
         ldx #<instrText
         ldy #>instrText
         jsr print
-        jsr keyFlush
         jsr waitKey
         rts
 }
@@ -1111,7 +1119,6 @@ highPage: {
         ldx #<pressAny
         ldy #>pressAny
         jsr print
-        jsr keyFlush
         jsr waitKey
         rts
 }
@@ -1129,7 +1136,6 @@ credPage: {
         ldx #<credText
         ldy #>credText
         jsr print
-        jsr keyFlush
         jsr waitKey
         rts
 }
