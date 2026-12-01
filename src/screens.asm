@@ -15,9 +15,9 @@
 
 // ---------------------------------------------------------------------
 gameFlow: {
-        // test: show one screen and stay there (:SCREEN=1-12). Let op:
-        // `#if SCREEN` Bestaat niet: cmdLineVars komen alleen aan via
-        // cmdLineVars.get.
+        // test: show one screen and stay there (:SCREEN=1-12). A value
+        // given as :NAME=value is read with cmdLineVars.get; `#if` only
+        // sees names given with -define.
         .var SCvar = cmdLineVars.get("SCREEN")
         .if (SCvar != null) {
         .var SC = SCvar.asNumber()
@@ -45,25 +45,26 @@ title:
         jsr titleScreen
 #endif
         jsr gameInit
-        lda #$92              // merk A2: gameInit klaar
-        sta $0348
+        Mark($92)               // gameInit done
         .var SLvar = cmdLineVars.get("START_LEVEL")
         .if (SLvar != null) {
         .var SL = SLvar.asNumber()
         lda #SL
         sta level
-                }
+        }
 lvl:
 #if !AUTO
         jsr cardScreen
 #endif
-        lda #$9A              // merk: gesprek door, play begint
-        sta $0348
+        Mark($9a)               // the level begins
         jsr play
-        lda quit
+#if MARKS
+        lda quit                // marker $a1: level done, $a2: game over
         clc
-        adc #$A0              // merk: play terug met quit
+        adc #$a0
         sta $0348
+#endif
+        lda quit
         cmp #2
         beq over
 #if !AUTO
@@ -80,7 +81,7 @@ over:   jsr gameOverScreen
 }
 
 // ---------------------------------------------------------------------
-// switch to a text screen: blank, clear, IRQ for the music
+// switch to a text screen: blank, clear, the raster IRQ for the music
 textMode: {
         sei
         lda #0
@@ -93,21 +94,17 @@ textMode: {
         sta $d010
         sta $d020
         sta $d021
-        sta picMode             // tekstschermen mogen de registers weer
+        sta picMode             // the text screens own the VIC registers
         lda #<irqText
         sta $fffe
         lda #>irqText
         sta $ffff
         lda #LFRAME
         sta $d012
-        lda #$81               // master + raster; de andere
-        sta $d01a                // bronnen laten VICE-­pending
-        ldx #8                   // bits zetten die nooit
-clr9:   asl $d019                // wissen: oud vies eruit
-        dex
-        bne clr9
-        lda #1
-        sta $d015               // raster-IRQ aan
+        lda #$81                // raster IRQ on ($d015 is the sprites!)
+        sta $d01a
+        lda #$0f                // clear whatever was pending
+        sta $d019
         cli
         ldx #0
 !:      lda #$20
@@ -125,18 +122,14 @@ clr9:   asl $d019                // wissen: oud vies eruit
         rts
 }
 
+// once per frame at line LFRAME (raster bit 8 stays 0: $d011 < $80)
 irqText: {
         pha
         txa
         pha
         tya
         pha
-        // een pauze van de monitors kan er vóór asl $d019 voor zorgen dat
-        // de pending-vlag binnen de rasterlijn blijft: hertrippel haar
-        sta $d012               // zet het raster-matchbit in $d019 terug
-        asl $d019               // master uit, raster aan: wacht op de volgende
-        lda #1
-        sta $d015
+        asl $d019               // acknowledge
         lda picMode             // a bitmap owns the registers now
         bne snd
         lda #$1b
@@ -145,13 +138,9 @@ irqText: {
         sta $d016
         lda #$2e                // screen $4800, characters $7800
         sta $d018
-snd:
-        jsr soundTick
+snd:    jsr soundTick
         inc frameF
-        asl $d019               // afvlaggen en de master weer uit
-        lda #1
-        sta $d015               // hertrippel de raster-match voor de volgende
-        pla                     // frame (oud werkend patroon)
+        pla
         tay
         pla
         tax
@@ -159,33 +148,48 @@ snd:
         rti
 }
 
-// wait A frames
+// wait A frames (0 = 256)
 waitFrames: {
         tax
 !:      lda #0
         sta frameF
-        lda #0
-        sta wdog
-        lda #255
-        sta wdog+1
-!:      inc wdog
-        bne !+
-        inc wdog+1
-        beq jam                // een seconde zonder frame-IRQ: de VIC zat
-        lda #LFRAME             // in een pending-val van een monitorpauze:
-        sta $d012               // richt de raster-IRQ opnieuw in
-        lda #1
-        sta $d015
 !:      lda frameF
-        beq !---
+        beq !-
         dex
         bne !--
         rts
-jam:    jmp jam
-wdog:   .word 0
 }
 
-// fire: C = 1 when it is pressed now (and was not before)
+// ---------------------------------------------------------------------
+// The keys. The KERNAL is off, so there is no GETIN: the keys come from
+// the KERNAL's keyboard buffer at $0277/$c6 (where test scripts put
+// them) or from a scan of the keyboard matrix. The CIA is set up once by
+// ciaKeys: port B (columns) output, port A (rows and joystick 2) input,
+// all columns high between scans. A row of port A also reads 0 while
+// joystick 2 pulls that line, so every scan first reads the joystick
+// with no column selected and leaves its lines out.
+ciaKeys: {
+        lda #0
+        sta $dc02
+        lda #$ff
+        sta $dc03
+        sta $dc01
+        rts
+}
+
+// joyIdle = the port A lines joystick 2 leaves alone (1 bits)
+joyLines: {
+        lda #$ff
+        sta $dc01
+        nop
+        nop
+        lda $dc00
+        sta joyIdle
+        rts
+}
+joyIdle: .byte $ff
+
+// fire of joystick 2: C = 1 when it is pressed now (and was not before)
 fireEdge: {
         lda $dc00
         and #$10
@@ -202,49 +206,37 @@ no:     clc
         rts
 }
 fireWas: .byte 1
-// wait for fire (or A x 1/50 s); C = 1 if fire ended it
-waitFire: {
-        sta wfT
-        lda #0
-        sta wfT+1
-        jsr fireEdge
-!:      lda #0
-        sta frameF
-!:      lda frameF
-        beq !-
-        jsr fireEdge
-        bcs yes
-        lda wfT
-        beq !--                 // 0: wait for ever
-        dec wfT
-        bne !--
-        clc
+
+// A != 0 while any key or the fire button is held down
+keyHeld: {
+        jsr joyLines
+        and #$10                // fire
+        eor #$10
+        sta hRes
+        lda #0                  // all columns at once
+        sta $dc01
+        nop
+        nop
+        lda $dc00
+        eor #$ff
+        and joyIdle
+        ora hRes
+        sta hRes
+        lda #$ff
+        sta $dc01
+        lda hRes
         rts
-yes:    sec
-        rts
-wfT:    .byte 0, 0
+hRes:   .byte 0
 }
 
-// De C64-toetsen: de KERNAL-ROM staat uit, dus er is geen GETIN.
-// The menu keys come from two places: the keyboard buffer at $c6 (what
-// the test harness pokes, and what typing leaves under the default map)
-// and a hand scan of the CIA matrix: columns strobed low on port B, the
-// row read on port A (a pressed row reads 0). Fire is on PA4.
-keyFlush: {
-        lda #0
-        sta $c6
-        rts
-}
-// the pressed key, 0 for none: from the buffer or from the matrix scan.
-// Let op: de fire-lijn van joystick 2 (PA4) zweft op een emulator zonder
-// aangesloten joystick en gaat dus NIET meelezen; de motor leest hem zelf.
+// the key pressed (PETSCII), 0 for none: from the buffer or the matrix
 getKey: {
         lda $c6
         bne fromBuf
         jmp keyScan
 fromBuf:
         lda $0277
-        ldx $c6              // shift the rest of the buffer one forward
+        ldx $c6                 // shift the rest of the buffer one forward
         cpx #1
         beq fb0
         pha
@@ -255,61 +247,60 @@ fbsh:   dex
         jmp fbsh
 fb1:    pla
 fb0:    dec $c6
-        cmp #0                  // dec heeft Z verpest
+        cmp #0                  // dec set Z for $c6, not for the key
         rts
 }
+// the keys the menus know: column (port B low), row bit (port A), key
 scT:    .byte $DF, $FD, $BF, $DF, $BF, $EF, $BF, $FD, $EF
 rmT:    .byte $02, $10, $10, $08, $04, $04, $80, $01, $80
-chT:    .byte $53, $49, $4F, $48, $54, $43, $51, 13, $20   // PETSCII: S I O H T C Q ent sp
+chT:    .byte $53, $49, $4F, $48, $54, $43, $51, 13, $20   // S I O H T C Q RETURN SPACE
 keyScan: {
-        lda $dc02
-        pha
-        lda $dc03
-        pha
-        lda $dc01
-        pha
-        lda #0
-        sta $dc02             // port A: rijen, input
-        lda #$ff
-        sta $dc03             // port B: kolommen, output
+        jsr joyLines
         ldx #8
 ks:     lda scT,x
-        sta $dc01             // deze kolom naar beneden
+        sta $dc01               // this column low
         nop
         nop
         lda $dc00
         eor #$ff
         and rmT,x
+        and joyIdle             // not the joystick
         bne hit
         dex
         bpl ks
-        pla                   // de CIA-standen terug: net andersom dan ze
-        sta $dc01             // zijn neergelegd
-        pla
-        sta $dc03
-        pla
-        sta $dc02
+        lda #$ff
+        sta $dc01
         lda #0
         rts
-hit:    lda chT,x
-        sta keyTmp
-        pla
+hit:    lda #$ff
         sta $dc01
-        pla
-        sta $dc03
-        pla
-        sta $dc02
-        lda keyTmp
+        lda chT,x
         rts
-keyTmp: .byte 0
 }
-// wait for fire or any of the scanned keys
-waitKey: {
-        lda #1
+
+// wait until no key and no fire is held (one may still be down from the
+// screen before: without this one press skips several pages)
+waitRelease: {
+!:      lda #1
         jsr waitFrames
-        jsr getKey
-        beq waitKey
+        jsr keyHeld
+        bne !-
+        lda #1
+        sta fireWas
         rts
+}
+
+// "press any key": wait for a new press of a key or of fire
+waitKey: {
+        jsr waitRelease
+!:      lda #1
+        jsr waitFrames
+        lda $c6                 // a key in the buffer (test scripts)
+        bne buf
+        jsr keyHeld
+        beq !-
+        rts
+buf:    jmp getKey
 }
 
 // print a list: (row, column, colour, text, 0) ... $ff
@@ -375,10 +366,12 @@ adv1:   inc txP
 scrLo:  .fill 25, <(i*40)
 scrHi:  .fill 25, >(i*40)
 
-// type a list like print, one character per two frames (fire: the rest at once)
+// type a list like print, one character per two frames (a key or fire:
+// the rest at once)
 typeText: {
         stx txP
         sty txP+1
+        jsr waitRelease         // a key from the page before is no skip
         lda #0
         sta fast
 nx:     ldy #0
@@ -399,8 +392,8 @@ ch:     ldy #0
         jsr sfx
         lda #2
         jsr waitFrames
-        jsr fireEdge
-        bcc !+
+        jsr keyHeld             // a key or fire: the rest at once
+        beq !+
         inc fast
 !:      jsr adv1
         inc scP
@@ -463,8 +456,7 @@ posAt: {
 // the original intro, straight out of DN1.EXE: the story (two pages)
 // and the keyboard controls
 storyPages: {
-        lda #$90              // merk A0: verhaal begint
-        sta $0348
+        Mark($90)               // the story begins
         jsr textMode
         lda #SONG_TITLE
         jsr musicStart
@@ -603,9 +595,16 @@ titleScreen: {
 }
 
 // the title screen: the original picture, a Koala bitmap packed by
-// tools/kla_pack.py, shown in multicolor bitmap mode at $6000
+// tools/kla_pack.py, shown in multicolor bitmap mode at PIC ($6000).
+// The bitmap overwrites $6000-$7f3f: the fonts are rebuilt here, the
+// map and the tile tables at the start of each level.
+.label PIC      = $6000
 titlePic: {
         jsr textMode
+        lda #1                  // irqText leaves the VIC registers alone
+        sta picMode
+        lda #$0b                // screen off while the picture unpacks
+        sta $d011
         lda songNow             // the story's music goes on; else it starts
         cmp #SONG_TITLE
         bne go
@@ -618,36 +617,25 @@ play:   lda #<klaTitle
         lda #>klaTitle
         sta klaSrc+1
         jsr klaDecode           // bitmap, screen, colours and $d021
-        lda #0
-        sta $d020
-        sta tEn
-        sta $d015
-        lda #$28                // bitmap $6000, schermcodes $4800
+        lda #$28                // bitmap $6000, screen $4800
         sta $d018
-        lda #$d8                // multicolour-bitmode (mmc)
+        lda #$d8                // multicolor
         sta $d016
-        lda #$3b                // bitmode, 25 regels, display aan
-        sta $d011               // let op: bit5 = raster-bit8, dus de
-        lda #$14                // frame-IRQ moet nu op lijn 256+20 vallen
-        sta $d012
-        lda #1                  // irqText mag de registers nu niet meer
-        sta picMode             // terugschrijven naar textmode
-        lda #1
-        sta $d015               // frame-IRQ aan: muziek en frameF
-        // de frame-IRQ van de motor doet frameF en de muziek
+        lda #$3b                // bitmap mode, 25 rows, screen on
+        sta $d011
         jsr waitKey
         lda #0
         sta picMode
-        jsr fontInit            // the bitmap stood where the font lives
+        jsr fontInit            // the bitmap stood where the fonts live
         rts
 }
 
-// unpack klaTitle: bitmap -> MAP ($6000), screen -> SCR0, colours ->
+// unpack klaTitle: bitmap -> PIC ($6000), screen -> SCR0, colours ->
 // $d800, and the background colour -> $d021
 klaDecode: {
-        lda #<MAP
+        lda #<PIC
         sta klaDst
-        lda #>MAP
+        lda #>PIC
         sta klaDst+1
         jsr klaSec
         lda #<SCR0
@@ -732,8 +720,11 @@ mainMenu: {
         ldx #<menuText
         ldy #>menuText
         jsr print
+        jsr waitRelease         // the key that closed the page before
 menu:   lda #1
         jsr waitFrames
+        jsr fireEdge            // fire starts the game, as the menu says
+        bcs begin
         jsr getKey
         beq menu
         cmp #$53                // S
@@ -761,9 +752,7 @@ goCred: jsr credPage
         jmp mainMenu
 goTitle: jsr titlePic
         jmp mainMenu
-begin:  lda #$91              // merk A1: begin
-        sta $0348
-        lda #0
+begin:  Mark($91)               // a new game begins
         jmp musicStop
 }
 menuText:
@@ -797,16 +786,15 @@ menuText:
         .text "PRESS S OR FIRE"
         .byte 0, $ff
 
+// the packed title picture (tools/kla_pack.py); klaTitle itself sits in the
+// high block at $e000, see the end of duke.asm
 .var klaBin = LoadBinary("assets/pc/titel_mc.bin")
-klaTitle:
-        .fill klaBin.getSize(), klaBin.get(i)
 
 // ---------------------------------------------------------------------
 // before each level: the original episode card, the meeting with
 // Dr. Proton and the messages of the intermezzos
 cardScreen: {
-        lda #$93              // merk A3: kaart begint
-        sta $0348
+        Mark($93)               // the card begins
         jsr textMode
         jsr musicStop
         ldx level
@@ -816,8 +804,6 @@ cardScreen: {
         jsr print
         jsr waitKey
         jmp dialogues
-        lda #$94              // merk A4: kaart door
-        sta $0348
 other:  cpx #1
         ldx #<cut1
         ldy #>cut1
@@ -835,29 +821,54 @@ shown:  stx txP
         jmp waitKey
 }
 dialogues: {
-        lda #$95              // merk A5: dialogen
-        sta $0348
+        Mark($95)               // the meeting with Dr. Proton
+        lda #0
         ldx #<talk1
         ldy #>talk1
-        stx txP
-        sty txP+1
-        ldx #11
-        lda #15
-        jsr centLines
-        jsr waitKey
-        jsr clrScr
+        jsr say
+        lda #1
         ldx #<talk2
         ldy #>talk2
-        stx txP
-        sty txP+1
+        jsr say
+        Mark($96)
+        rts
+}
+
+// one speech: A = who speaks (0 Dr. Proton, 1 Duke), X/Y = the lines
+// (centLines format). On the pc the speaker's face (BADGUY.DN1 or
+// DUKE.DN1) stands next to the text; here the name does, for now.
+say: {
+        stx sayP
+        sty sayP+1
+        pha
+        jsr clrScr              // (uses X)
+        pla
+        asl
+        tax
+        lda whoTab+1,x
+        tay
+        lda whoTab,x
+        tax
+        jsr print               // the speaker's name
+        lda sayP
+        sta txP
+        lda sayP+1
+        sta txP+1
         ldx #11
         lda #15
         jsr centLines
-        jsr waitKey
-        lda #$96              // merk A6: praatjes door
-        sta $0348
-        rts
+        jmp waitKey
+sayP:   .word 0
 }
+whoTab: .word whoProton, whoDuke
+whoProton:
+        .byte 8, 14, 10
+        .text "DR. PROTON:"
+        .byte 0, $ff
+whoDuke:
+        .byte 8, 17, 7
+        .text "DUKE:"
+        .byte 0, $ff
 missionCard:
         .byte 2, 0, 15
         .text "      EPISODE ONE:  SHRAPNEL CITY       "
@@ -1101,9 +1112,9 @@ instrText:
         .byte 0, 14, 0, 15
         .text "  UP CURSOR - ACTION KEY"
         .byte 0, 16, 0, 12
-        .text "ON C64: JOYSTICK PORT 2"
+        .text "C64: JOYSTICK 2 OR CURSOR KEYS,"
         .byte 0, 17, 0, 12
-        .text "FIRE SHOOTS, NO SAVE OR SETUP"
+        .text "SPACE FIRES, CTRL JUMPS. NO SAVE YET."
         .byte 0, 19, 0, 15
         .text "             PRESS ANY KEY.             "
         .byte 0, $ff
@@ -1295,14 +1306,31 @@ hiText: .byte 16, 13, 7
         .byte 0, $ff
 hiScore: .byte $00, $50, $00            // 5000 to beat
 
+// the end of episode one, as in DN1.EXE: Dr. Proton flees to the moon,
+// then the "to be continued" page
 ending: {
         jsr textMode
         lda #SONG_TITLE
         jsr musicStart
-        lda #$1b
-        sta $d011
-        ldx #<endText
-        ldy #>endText
+        lda #0
+        ldx #<end1
+        ldy #>end1
+        jsr say
+        lda #1
+        ldx #<end2
+        ldy #>end2
+        jsr say
+        lda #0
+        ldx #<end3
+        ldy #>end3
+        jsr say
+        lda #1
+        ldx #<end4
+        ldy #>end4
+        jsr say
+        jsr clrScr
+        ldx #<contText
+        ldy #>contText
         jsr typeText
         ldx #20
         lda #20
@@ -1312,31 +1340,70 @@ ending: {
         ldx #<endText2
         ldy #>endText2
         jsr print
-        lda #0
         jsr waitKey
         jmp musicStop
 }
-endText:
-        .byte 3, 4, 13
-        .text "THE CORE OF RAZE-7 FALLS SILENT."
-        .byte 0, 5, 4, 1
-        .text "THE POISON STOPS FLOWING, AND THE"
-        .byte 0, 7, 4, 1
-        .text "WEAPON IS NEVER BUILT."
-        .byte 0, 10, 4, 1
-        .text "KAEL TAKES OFF HIS HELMET AND, FOR"
-        .byte 0, 12, 4, 1
-        .text "THE FIRST TIME IN YEARS, BREATHES"
-        .byte 0, 14, 4, 1
-        .text "CLEAN AIR."
-        .byte 0, 17, 8, 5
-        .text "THE GAME ENDS HERE.      "
+end1:   .text "YOU MAY HAVE DEFEATED ME"
+        .byte 0
+        .text "ON EARTH, BUT ON THE"
+        .byte 0
+        .text "MOON I CAN MAKE PLANS"
+        .byte 0
+        .text "FOR MY ULIMATE ATTACK!"      // sic, as in DN1.EXE
+        .byte 0, $ff
+end2:   .text "PROTON, YOU COWARD!  YOU"
+        .byte 0
+        .text "CAN RUN BUT YOU CAN'T"
+        .byte 0
+        .text "HIDE!"
+        .byte 0, $ff
+end3:   .text "ONCE MY FORCES ARE"
+        .byte 0
+        .text "TOGETHER, I'LL BE BACK"
+        .byte 0
+        .text "TO RULE EARTH."
+        .byte 0, $ff
+end4:   .text "NOT IF I CAN STOP YOU"
+        .byte 0
+        .text "FIRST..."
+        .byte 0
+        .text "HERE I COME!"
+        .byte 0, $ff
+contText:
+        .byte 3, 12, 7
+        .text "TO BE CONTINUED"
+        .byte 0, 4, 8, 7
+        .text "------------------------"
+        .byte 0, 6, 10, 15
+        .text "IN EPISODE TWO, DUKE"
+        .byte 0, 7, 9, 15
+        .text "ROCKETS TO THE MOON TO"
+        .byte 0, 8, 8, 15
+        .text "INFILTRATE DR. PROTON'S"
+        .byte 0, 9, 8, 15
+        .text "MASSIVE LUNAR FORTRESS."
+        .byte 0, 10, 8, 15
+        .text "CONTINUE YOUR ADVENTURE"
+        .byte 0, 11, 8, 15
+        .text "IN "
+        .byte $22
+        .text "MISSION: MOONBASE"
+        .byte $22
+        .text ","
+        .byte 0, 12, 8, 15
+        .text "WHERE YOU'LL ENCOUNTER:"
+        .byte 0, 13, 8, 15
+        .text "NEW LEVELS, NEW PUZZLES,"
+        .byte 0, 14, 9, 15
+        .text "NEW GRAPHICS, AND MORE"
+        .byte 0, 15, 12, 15
+        .text "NON-STOP ACTION."
         .byte 0, $ff
 endText2:
         .byte 20, 14, 15
         .text "SCORE"
-        .byte 0, 22, 10, 7
-        .text "THANK YOU FOR PLAYING"
+        .byte 0, 22, 13, 15
+        .text "PRESS ANY KEY."
         .byte 0, $ff
 
 .encoding "screencode_mixed"

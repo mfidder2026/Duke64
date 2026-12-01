@@ -14,9 +14,9 @@
 .const NSPAWN   = 24
 .const HUDY     = 228
 .const HUDX     = 88
-.label HUDSPR   = $5800
+.label HUDSPR   = $7400         // built at the start of each level (play)
 .const HUDPTR   = (HUDSPR-$4000)/64
-.label FONT     = $7200         // screen codes 0-63 from the character ROM
+.label FONT     = $7200         // screen codes 0-63 from the character ROM (fontInit)
 
 .const E_GRUB   = 1
 .const E_WASP   = 2

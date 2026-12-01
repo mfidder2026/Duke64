@@ -102,8 +102,10 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
       herkend; en `centLines` in `cadv` schoof de tekstpointer naar de
       0-afsluiter in plaats van erlangs, waardoor elk gesprek na de eerste
       regel in een lus bleef hangen. Debug-merkers op $0348 (bandbuffer,
-      vrij zolang er niet geladen wordt) in `src/screens.asm`/`src/duke.asm`
-      houden de etappes van het verhaal tot de speel-IRQ in de gaten.
+      vrij zolang er niet geladen wordt) houden de etappes in de gaten; sinds
+      2026-12-01 alleen in een build met `-define MARKS` (macro `Mark()`).
+- [x] Doorlichting en opschoning (2026-12-01), zie onderaan; spelvolgorde
+      getest met `python3 tools/flowtest.py`.
 - [ ] Levelkaarten (`CAMP 1` enz.) nabouwen.
 
 ### Valkuilen bij testen (gemeten 2026-11-30)
@@ -141,10 +143,11 @@ python3 "$S/c64beeld.py" bitmap build/pc_titel.png assets/pc/titel_mc  # omzette
 - De toetsen van het verhaal werken alleen via de KERNAL-buffer ($0277 +
   $00c6) zolang de buffer leeg is; blind pellen tussen de wachters door
   wordt genegeerd. Wacht op $00c6=00 en pel dan pas.
-- De frame-IRQ is een eenmalige raster-IRQ: een monitorpauze binnen de
-  matchlijn kan de pending-vlag laten staan. De schermen en de speel-lus
-  hebben nu een boedelhond die $d012/$d015/$d01a herstelt; een spel dat
-  "op 0x98 bevriest" is meestal zo'n pauze, niet.crash.
+- ~~De frame-IRQ kan door een monitorpauze blijven hangen; een boedelhond
+  herstelt $d012/$d015/$d01a.~~ Klopte niet (zie "Doorlichting" hieronder):
+  `$d015` is het sprite-register, het IRQ-masker is `$d01a`. De boedelhonden
+  zijn weg; `tools/flowtest.py` pauzeert de C64 tientallen keren via de
+  monitor en de IRQ loopt gewoon door.
 
 ### MAN0..4 zijn Dukes eigen sprites (gemeten 2026-12-01)
 Eerdere conclusie "geen blauwe broek" was een decoderverstoring: de tegels
@@ -167,11 +170,77 @@ src/formats/tileset.js) + lethal-guitar/Duke1Decomp (GAME.C, GFX.ASM):
 ### Twee valkuilen die de benen weken kostten (2026-12-01)
 * `spritePos` zette het masker van het benen-sprite op 0 (`lda #0 / sta spM+7`):
   het jeans-sprite werd daardoor nooit in $d015 aangezet. Moet `lda #1` zijn.
-* De boedelhond in de speel-lus schreef `$d015 = 1` (alleen bit 0) om de
-  raster-IRQ in te stellen en wisde daarmee elke sprite van de speler.
-  Nu: `lda $d015 / ora #1 / sta $d015`.
-Les: VICE's remote-monitor steunt op dezelfde raster-IRQ; een boedelhond die
-`$d015` platst maakt sprites onzichtbaar in elke meet-opbouw maar niet in de
-emulator-selftest. Monitor-bewijs: `break exec <adres>` na de $d015-schrijvers
-in irqFrame en `registers`/`m` op dat moment; gewone `m`-stalen van $d015 in
-de hoofd-lus zijn waardeloos zolang er meer schrijvers zijn.
+* De boedelhond in de speel-lus schreef `$d015 = 1` (alleen bit 0) en wisde
+  daarmee elke sprite van de speler. De gedachte erachter was fout: `$d015`
+  zet sprites aan, de raster-IRQ staat in `$d01a`. De boedelhond is weg.
+Les: monitor-bewijs met `break exec <adres>` na de schrijvers en
+`registers`/`m` op dat moment; losse `m`-stalen van een register in de
+hoofdlus zeggen weinig zolang er meer schrijvers zijn.
+
+## Doorlichting 2026-12-01: gevonden en hersteld
+
+Getest met `tools/flowtest.py` (19 controles over de hele spelvolgorde, twee keer
+een spel na het titelplaatje). Dezelfde test op de vorige commit faalt op 8 punten.
+
+| Bug | Gevolg | Oorzaak | Hersteld |
+|-----|--------|---------|----------|
+| Zwarte speelwereld na het titelplaatje | het spel was na de echte volgorde onspeelbaar (ook `build/g2.png` liet het al zien) | de Koala-bitmap wordt uitgepakt op `$6000-$7f3f` en overschreef de tegeltabellen op `$7000` | `tilesInit` bouwt ze aan het begin van elk level op; ze zitten niet meer in de prg |
+| Game over werd nooit herkend | zonder levens: "LEVEL CLEARED" en door naar het volgende level | `adc #$A0 / sta $0348` (debugmerker) vóór `cmp #2` | markers staan achter `-define MARKS`, `quit` wordt opnieuw geladen |
+| Code liep tot `$d002` | de laatste bytes van de muziek landden in de VIC-registers | `.assert` stopt de bouw niet, dus "OK" | titelplaatje (6,9 KB) naar `$e000` (RAM onder de KERNAL, via `hiCopy`); alle grenzen zijn `.errorif` |
+| Benen-frames 12-14 kapot | Duke naar links rennen/springen/vallen: rommel-benen | jeans `$5d00-$607f` lagen deels onder MAP; frame 14 werd nooit gegenereerd | `tools/duke_c64.py` maakt 16 frames; baas `$5800`, jeans `$5b00-$5eff`, HUD-sprites `$7400` |
+| Rommelblokje op elke tekstpagina | sprite 0 zichtbaar | `sta $d015` (sprites!) waar `$d01a` (IRQ) bedoeld was, op 5 plekken | weg; `irqText` bevestigt met `asl $d019` |
+| Muziektempo hapert op tekstschermen | soms twee IRQ's per frame | `irqText` schreef het Y-register in `$d012` | `$d012` blijft op `LFRAME` |
+| Vuur in het menu opent ORDERING INFO | joystick-vuur (PA4) leest als toets O, omhoog (PA0) als RETURN | poort A leest ook joystick 2 | elke scan leest eerst de joystick (`joyLines`) en laat die lijnen weg |
+| Eén toetsdruk slaat pagina's over | op een echte C64 (en VICE met toetsenbord) | `waitKey` keek niet naar loslaten | `waitRelease`: eerst loslaten, dan een nieuwe druk |
+| "PRESS S OR FIRE" / "PRESS FIRE" | vuur deed niets | `waitKey` las alleen toetsen | vuur telt mee; in het menu start vuur het spel |
+| Joystick omhoog = ook rechts en omlaag; cursor links schiet | in het spel | `keyJoy` las joystick-lijnen als cursortoetsen; rechter-SHIFT (van cursor links/omhoog) telde als vuur | joystick-lijnen gemaskeerd; vuur = SPATIE, CTRL = springen |
+| `waitFrames(n)` wachtte 1 frame | typetekst twee keer te snel | label `!---` sprong terug naar het begin, de waakhond erin kon nooit afgaan | herschreven |
+| Gesprek over de missiekaart heen | tekst door elkaar | geen `clrScr` | `say`: scherm leeg, naam van de spreker, tekst |
+| Eindtekst over "Kael" en "Raze-7" | rest van het vorige spel | | het echte einde van aflevering 1 uit `DN1.EXE` |
+
+Niet veranderd: de 7 checker-waarschuwingen over X/Y na `kindAt`, `sfx`, `hitEnemy`,
+`hitBoss` en `edge` zijn vals alarm (`kindAt` en `edge` geven hun uitkomst bewust in X/Y
+terug; `bullets` zet X daarna zelf terug uit `eI`).
+
+Gemeten met `-define AUTO -define PROFILE` in level 1: hoogstens 208 van de 312
+rasterlijnen per frame (165 in frames die het kleur-RAM ombouwen). Het spel haalt dus
+50 fps met ruim 100 lijnen over.
+
+## Stappenplan naar het eindresultaat
+
+Werkwijze per stap: kleine stukken, na elk stuk `build.sh` + `python3 tools/flowtest.py`
+(en bij gameplay een `AUTO`-build met screenshots), en de test uitbreiden met wat er
+nieuw bij komt.
+
+1. **Geheugen voor de Duke-wereld vrijmaken.** Een pc-level is 128 x 90 tegels
+   (11,5 KB als bytes; nu 128 x 32 = 4 KB op `$6000`). Vrij nu: `$b67a-$cfff` (6,5 KB),
+   `$fad3-$fff9` (1,3 KB), `$3a00-$3fff` (1,5 KB). Plan: levels en extra plaatjes van
+   diskette laden (de KERNAL kort aan, of een eigen loader), zoals ASHKARA (§15 van de
+   skill) dat doet. Zonder deze stap passen er geen gezichten, geen 90 rijen en geen
+   12 levels in.
+2. **De gezichten bij de gesprekken.** `assets/pc/badguy_mc.kla` (Dr. Proton) en
+   `menu_mc.kla` (Duke) bestaan al. Toon ze als bitmap zoals het titelplaatje, met de
+   tekst in een kader (bitmap boven, tekst onder: `split_bank3.asm` in de skill). Pakt
+   elk ±7 KB, dus pas na stap 1 of van diskette.
+3. **MAPH naar 90.** De motor rekent met `MAPW*row`; `drawRow`/`drawCol`/`kindAt`
+   gebruiken een tegel per byte. Met 90 rijen: `MAXY`, `clampN` en de rijtabel nalopen,
+   en `VERIFY`-builds laten draaien terwijl de camera over de hele hoogte gaat.
+4. **WORLDAL naar de motor.** `tools/worldal.py` leest de kaart al. Nieuwe stap: de
+   pc-tegels (16 x 16, 16 kleuren) naar 2 x 2 multicolor-tekens per tegel, per level
+   hoogstens 64 tegels (charset van 2 KB) of een charset per level. Begin met level 1
+   (`WORLDAL1.DN1`) en vergelijk met `docs/niveaus/`.
+5. **Acteurs uit de kaart.** De waarden tussen `0x0080` en `0x1800` in WORLDAL zijn
+   acteurs (vijanden, items, deuren). Zet ze om naar de `spT`-lijst van `levelLoad`;
+   vervang de oude vijanden (grub/wasp/turret) door de techbots uit `ANIM*`/`OBJECT*`.
+6. **Gameplay zoals de pc.** Meet eerst de waarden van het origineel (Duke1Decomp,
+   `GAME.C`, of in DOSBox): loopsnelheid in tegels per seconde, springhoogte, schoten,
+   gezondheid, en wat de items doen (laarzen, grijphaken, sleutels, toegangskaart).
+   Neem die over in `player.asm`/`actors.asm`, maar houd de C64-beweging vloeiend
+   (50 fps, kleine stapjes per frame) in plaats van de grove stappen van de pc.
+7. **Tussenstukken per level.** Alle berichten uit `docs/dn1-teksten.txt` (regels
+   163-200) in de goede volgorde na elk level, en de gang ("main hallway") tussen
+   de levels.
+8. **Afwerking.** Muziek en geluid zoals de pc (PC-speaker-effecten op de SID),
+   highscores en opslaan op diskette (menu R/S), echte C64 testen (toetsenbord met
+   ghosting, NTSC), `.d64` maken.
+

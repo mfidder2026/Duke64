@@ -54,6 +54,10 @@
 .label sprXL    = $4b
 .label sprXH    = $4c
 .label sprY     = $4d
+.label kbJ      = $4e           // the keyboard as joystick bits (keyJoy)
+.label klr      = $4f           // keyJoy: column 2 (cursor left/right, CTRL)
+.label kb4      = $50           // keyJoy: column 4 (right SHIFT, SPACE)
+.label kb7      = $51           // keyJoy: column 7 (cursor up/down, left SHIFT)
 
 .const J_UP     = 1
 .const J_DOWN   = 2
@@ -238,13 +242,94 @@ kindCentre: {
 }
 
 // ---------------------------------------------------------------------
+// The keyboard as a second joystick (kbJ, joystick bits). Columns are
+// driven low on port B, the rows read on port A (set up by ciaKeys).
+// The C64 has one key for cursor left/right and one for up/down: left
+// and up are those keys with SHIFT (that is how VICE types the arrow
+// keys of the pc too). SPACE fires, CTRL jumps as on the pc.
+// Port A also reads joystick 2: its lines (joyIdle) are left out.
+//   column 2 ($fb): row 0 cursor left/right, row 7 CTRL
+//   column 4 ($ef): row 6 right SHIFT, row 7 SPACE
+//   column 7 ($7f): row 0 cursor up/down, row 1 left SHIFT
+keyJoy: {
+        jsr joyLines            // joyIdle, with no column selected
+        lda #$fb
+        sta $dc01
+        nop
+        nop
+        lda $dc00
+        eor #$ff
+        and joyIdle
+        sta klr
+        lda #$ef
+        sta $dc01
+        nop
+        nop
+        lda $dc00
+        eor #$ff
+        and joyIdle
+        sta kb4
+        lda #$7f
+        sta $dc01
+        nop
+        nop
+        lda $dc00
+        eor #$ff
+        and joyIdle
+        sta kb7
+        lda #$ff                // no column selected between scans
+        sta $dc01
+        lda kb4                 // shifted: either SHIFT key
+        and #$40
+        sta kbJ
+        lda kb7
+        and #$02
+        ora kbJ
+        sta kbJ                 // (scratch: 0 = no SHIFT)
+        ldx #0
+        lda klr
+        and #1                  // cursor left/right
+        beq !++
+        ldx #J_RIGHT
+        lda kbJ
+        beq !+
+        ldx #J_LEFT
+!:
+!:      lda kb7
+        and #1                  // cursor up/down
+        beq !++
+        txa
+        ora #J_DOWN
+        ldy kbJ
+        beq !+
+        eor #J_DOWN+J_UP        // shifted: up instead of down
+!:      tax
+!:      lda kb4
+        and #$80                // SPACE fires
+        beq !+
+        txa
+        ora #J_FIRE
+        tax
+!:      lda klr
+        and #$80                // CTRL jumps
+        beq !+
+        txa
+        ora #J_UP
+        tax
+!:      stx kbJ
+        rts
+}
+
+// ---------------------------------------------------------------------
 playerUpdate: {
+        jsr keyJoy              // the keys first, then the joystick
         lda $dc00
 #if AUTO
         jsr autoJoy
 #endif
         eor #$ff
         and #$1f
+        ora kbJ
         tax
         lda pressed             // bits pressed now and not before
         eor #$ff

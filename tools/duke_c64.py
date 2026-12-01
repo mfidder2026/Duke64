@@ -31,7 +31,7 @@ PC_FRAME = [
     (1, 1), (0, 4), (0, 5), (0, 6), (0, 7), (0, 9), (0, 11), (3, 6),
     (1, 0), (0, 0), (0, 1), (0, 2), (0, 3), (0, 8), (0, 10), (3, 3),
 ]
-# benen: 14 blokken: rechts 0-6, links 8-14; klim-framen lenen de standbenen
+# benen: 16 blokken, een per engine-frame; JMAP laat de klim-framen (7, 15) de standbenen lenen
 LEGS_INDEX = [0, 1, 2, 3, 4, 5, 6, 0, 8, 9, 10, 11, 12, 13, 14, 8]
 
 
@@ -193,8 +193,8 @@ def main():
             chunk = b[i:i + 16]
             lijn.append("        .byte " + ",".join("%d" % v for v in chunk))
         lijn.append("        .byte 0")
-    lijn.append("// onderdeel (benen): 14 blokken, JMAP kiess klim-framen")
-    for k in range(14):
+    lijn.append("// onderdeel (benen): 16 blokken, JMAP kiest per frame")
+    for k in range(16):
         lijn.append("// benen %d" % k)
         b = [v for rij in benen_r[k] for v in rij]
         for i in range(0, 63, 16):

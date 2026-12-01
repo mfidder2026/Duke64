@@ -10,8 +10,16 @@
 //  at the frame IRQ. The colour RAM (colour per character, COLTAB) is
 //  rebuilt in the next frame, ahead of the raster beam.
 //
-//  Memory: code $080d-$3fff, VIC bank $4000-$7fff (charset, 2 screens,
-//  sprites, map, tile tables, fonts), more code and data from $8000.
+//  Memory (the build stops when a block runs over its limit):
+//    $080d-$3fff  code
+//    $4000-$5fff  VIC bank 1, loaded with the program and never written:
+//                 charset, screens SCR0/SCR1, Duke, enemies, bosses, jeans
+//    $6000-$7fff  VIC bank 1, built while running (the title picture's
+//                 bitmap lands here too): MAP, tile tables, HUD font and
+//                 sprites, text font. tilesInit/fontInit rebuild them.
+//    $8000-$cfff  more code, text screens, music, levels
+//    $e000-$fff9  RAM under the KERNAL: the packed title picture. It is
+//                 loaded at $6000 and copied up by hiCopy at the start.
 // =====================================================================
 
 .const MAPW     = 128           // level size in tiles
@@ -25,8 +33,13 @@
 .label CHARSET  = $4000
 .label SCR0     = $4800
 .label SCR1     = $4c00
-.label MAP      = $6000         // MAPW*MAPH tile numbers
-.label TILES    = $7000
+.label MAP      = $6000         // MAPW*MAPH tile numbers (levelLoad)
+.label TILES    = $7000         // tile tables, built by tilesInit:
+.label TILETL   = TILES         //   char of each tile's top left corner,
+.label TILETR   = TILES+$40     //   top right, ... (all four in one page)
+.label TILEBL   = TILES+$80
+.label TILEBR   = TILES+$c0
+.label COLTAB   = TILES+$100    // colour RAM value per character code
 
 // zero page
 .label camXL    = $10           // camera in pixels
@@ -57,14 +70,23 @@
 .label nYH      = $2b
 .label par      = $2c
 .label tgt      = $2d           // high byte of the buffer drawn into
-.label tick     = $54           // test builds: frames since the start
-.label wdP      = $55           // boedelhond van de speel-lus (hoge tick-byte: inAUTO alleen nul)
+.label tick     = $54           // test builds: frames since the start (2 bytes)
 
-.label SPRITES  = $5000
+.label SPRITES  = $5000         // Duke's 16 frames, then the enemies from $5400
 .const SPRPTR   = (SPRITES-$4000)/64
-.label BOSSSPR  = $5a00
-.label JEANS    = $5d00
+.label BOSSSPR  = $5800         // 12 frames
+.label JEANS    = $5b00         // 16 frames, one per frame of Duke
 .const JEANSPTR = (JEANS-$4000)/64
+.const BANKFIX  = $6000         // end of what the VIC bank holds from the load
+
+// test builds (-define MARKS): progress markers in the tape buffer at $0348
+// for monitor scripts; a normal build leaves them out
+.macro Mark(value) {
+#if MARKS
+        lda #value
+        sta $0348
+#endif
+}
 
 #import "tiles.asm"
 #import "soundids.asm"
@@ -85,6 +107,7 @@ start: {
         txs
         lda #$35                // RAM, I/O, no BASIC or KERNAL
         sta $01
+        jsr hiCopy              // before anything writes $6000-$7fff
         lda #$7f
         sta $dc0d
         sta $dd0d
@@ -123,6 +146,7 @@ start: {
         sta $d01b
         sta tick
         sta tick+1
+        jsr ciaKeys
         jsr fontInit
         jsr soundInit
         jmp gameFlow
@@ -147,6 +171,63 @@ ntscCheck: {
 pal:    rts
 }
 
+// copy the block that runs at $e000 (under the KERNAL) from where the
+// program loaded it ($6000); whole pages, see the check at hiEnd
+hiCopy: {
+        lda #<hiLoad
+        sta mapP
+        lda #>hiLoad
+        sta mapP+1
+        lda #<hiRun
+        sta dst
+        lda #>hiRun
+        sta dst+1
+        ldx #>[hiEnd-hiRun+$ff]
+        ldy #0
+!:      lda (mapP),y
+        sta (dst),y
+        iny
+        bne !-
+        inc mapP+1
+        inc dst+1
+        dex
+        bne !-
+        rts
+}
+
+// the tile tables at TILES: tile t is the characters 4t..4t+3, and every
+// character takes the colour of its tile. The title picture overwrites
+// this page, so each level builds it again.
+tilesInit: {
+        ldx #0
+        ldy #0
+!:      txa
+        asl
+        asl
+        sta TILETL,x
+        ora #1
+        sta TILETR,x
+        eor #3                  // 4t+1 -> 4t+2
+        sta TILEBL,x
+        ora #1
+        sta TILEBR,x
+        lda tileColSrc,x
+        sta COLTAB,y
+        sta COLTAB+1,y
+        sta COLTAB+2,y
+        sta COLTAB+3,y
+        iny
+        iny
+        iny
+        iny
+        inx
+        cpx #NTILES
+        bne !-
+        rts
+}
+.errorif NTILES != 64, "tilesInit and the tables at TILES need exactly 64 tiles"
+tileColSrc: .fill NTILES, i < tileCol.size() ? tileCol.get(i) : 8
+
 // ---------------------------------------------------------------------
 // play the level in `level` until Kael reaches the exit or the game is over
 play: {
@@ -162,12 +243,13 @@ play: {
         sta HUDSPR+$100,x
         inx
         bne !-
+        jsr tilesInit           // a title picture may have overwritten them
         jsr levelLoad
-        lda #$97              // merk A7: level geladen
-        sta $0348
+        Mark($97)               // level loaded
         jsr actorsInit
         jsr bossInit
         jsr playerInit
+        jsr ciaKeys             // keyboard and joystick ports, see screens.asm
         jsr animate
         lda #1
         sta front               // jumpCam draws into SCR0 and shows it
@@ -214,22 +296,9 @@ play: {
         sta $d01a
         asl $d019
         cli
-        lda #$98              // merk A8: speel-IRQ aan
-        sta $0348
+        Mark($98)               // the game's IRQs run
 
-loop:   inc wdP                 // boedelhond: een monitorpauze binnen de
-        bne !+                  // raster-match kan de pending-vlag laten
-        inc wdP+1               // staan; richt de frame-IRQ dan opnieuw in
-        beq !+
-        lda #0
-        sta wdP
-        sta wdP+1
-        lda #LFRAME
-        sta $d012
-        lda $d015
-        ora #1                  // alleen de vlag bijzetten: de
-        sta $d015               // sprite-aanzetten blijven zo intact
-!:      lda frameF
+loop:   lda frameF              // wait for the frame IRQ
         beq loop
 #if PROFILE
         jsr profStart
@@ -1009,7 +1078,7 @@ bufHi:  .byte >SCR0, >SCR1
 rowLo:  .fill NROWS, <(i*40)
 rowHi:  .fill NROWS, >(i*40)
 
-.assert "the code stays below the charset", * <= CHARSET, true
+.errorif * > CHARSET, "the code runs into the charset: $" + toHexString(*)
 
 *=CHARSET "Charset"
         Charset()
@@ -1018,17 +1087,13 @@ rowHi:  .fill NROWS, >(i*40)
         Sprites()
 *=SPRITES+$400 "Enemy sprites"
         EnemySprites()
+.errorif * > BOSSSPR, "the enemy sprites run into the boss sprites"
 *=BOSSSPR "Boss sprites"
         BossSprites()
+.errorif * > JEANS, "the boss sprites run into the jeans"
 *=JEANS "Duke jeans"
         Jeans()
-
-*=TILES "Tile tables"
-TILETL: .fill NTILES, 4*i
-TILETR: .fill NTILES, 4*i+1
-TILEBL: .fill NTILES, 4*i+2
-TILEBR: .fill NTILES, 4*i+3
-COLTAB: .fill 256, (i>>2) < tileCol.size() ? tileCol.get(i>>2) : 8
+.errorif * > BANKFIX, "the jeans run into $6000, which MAP and the title overwrite"
 
 *=$8000 "More code and data"
 #import "gen/levels.asm"
@@ -1036,4 +1101,18 @@ COLTAB: .fill 256, (i>>2) < tileCol.size() ? tileCol.get(i>>2) : 8
 #import "boss.asm"
 #import "screens.asm"
 #import "sound.asm"
-.assert "everything stays below $d000", * <= $d000, true
+.errorif * > $d000, "code and data run into the I/O area: $" + toHexString(*)
+
+// loaded at $6000 with the program, run at $e000: hiCopy moves it up before
+// $6000-$7fff is used. Copied in whole pages, so it must end below $ff00
+// (the IRQ and NMI vectors are at $fffa-$ffff).
+*=BANKFIX "High block (copied to $e000)"
+hiLoad:
+.pseudopc $e000 {
+hiRun:
+klaTitle:
+        .fill klaBin.getSize(), klaBin.get(i)
+hiEnd:
+}
+.errorif hiEnd > $ff00, "the high block reaches the vectors: $" + toHexString(hiEnd)
+.errorif * > $8000, "the high block's load image runs into $8000"
