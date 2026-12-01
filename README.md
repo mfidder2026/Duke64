@@ -1,4 +1,4 @@
-# Venom Trail
+# Duke Nukem (C64)
 
 An action platformer for the Commodore 64, written in 6502 assembly (Kick Assembler).
 
@@ -17,7 +17,7 @@ Everything in the game (name, story, characters, graphics, levels and music) is 
 
 ## Playing
 
-Load `venom-trail.d64` (or `build/venom-trail.prg`) on a C64 or in an emulator. PAL and NTSC
+Load `duke.d64` (or `build/duke.prg`) on a C64 or in an emulator. PAL and NTSC
 both work.
 
 Controls (joystick in port 2):
@@ -58,15 +58,15 @@ power cell left, the keys, the level's name (or the boss's health in a fight) an
 ```powershell
 .\build.ps1 -Run           # build and start in VICE
 .\build.ps1 -Run -Ntsc     # ... as an NTSC C64
-.\build.ps1 -Disk          # also write build\venom-trail.d64
+.\build.ps1 -Disk          # also write build\duke.d64
 .\build.ps1 -Timing        # border colours show the CPU time per frame
 ```
 
 Tools: Java with Kick Assembler (`KICKASS_JAR`, or `..\..\kick\KickAss.jar`) and VICE
 (`VICE_DIR`, or `..\..\vice\bin`). Python converts the levels; without it the converted file
-in `src/gen` is used. The packed `build\venom-trail.prg` (about 18 KB) needs Python, cc65 and
+in `src/gen` is used. The packed `build\duke.prg` (about 18 KB) needs Python, cc65 and
 the packer of Commodore64_Gameserver (`GAMESERVER_DIR`, or `..\..\Commodore64_Gameserver`);
-without them the disk gets the unpacked `build\venom.prg`.
+without them the disk gets the unpacked `build\duke.prg`.
 
 ## Levels
 
@@ -130,7 +130,7 @@ packed levels from `$8000`.
 
 | File | What |
 |------|------|
-| `src/venom.asm` | start, game loop, IRQs, the scroll engine |
+| `src/duke.asm` | start, game loop, IRQs, the scroll engine |
 | `src/player.asm` | Kael: input, physics, ladders, doors, camera |
 | `src/actors.asm` | bullets, enemies, pickups, dynamite, damage, checkpoints, HUD |
 | `src/boss.asm` | the three bosses |

@@ -1330,7 +1330,7 @@ endText:
         .byte 0, 14, 4, 1
         .text "CLEAN AIR."
         .byte 0, 17, 8, 5
-        .text "THE VENOM TRAIL ENDS HERE."
+        .text "THE GAME ENDS HERE.      "
         .byte 0, $ff
 endText2:
         .byte 20, 14, 15

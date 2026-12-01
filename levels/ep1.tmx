@@ -14,7 +14,7 @@
   <property name="waspcol" type="int" value="7"/>
   <property name="turretcol" type="int" value="10"/>
  </properties>
- <tileset firstgid="1" name="venom" tilewidth="16" tileheight="16" tilecount="64" columns="8">
+ <tileset firstgid="1" name="duke" tilewidth="16" tileheight="16" tilecount="64" columns="8">
   <image source="tiles.png" width="128" height="128"/>
  </tileset>
  <layer id="1" name="tiles" width="128" height="32">

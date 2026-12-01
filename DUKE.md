@@ -47,8 +47,11 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
   voorwerpen), `MAN0..4` (Duke en vijanden), `FONT1/2` (karakters), `BORDER`, `NUMBERS`.
   Per BACK/SOLID/ANIM-bestand tellen maar 48 van de 50 opgeslagen tegels (de drempel
   0x1800 verraadt de 48-sprong).
-* Elk tegelbestand: 3-byte kop {aantal, breedte in eenheden van 8 px, hoogte} en
-  61 of 125 vulbytes (kop is 64 of 128 bytes groot), daarna per tegel
+* Elk tegelbestand: 3-byte kop {aantal, breedte in eenheden van 8 px, hoogte};
+  de tegels beginnen onmiddellijk op byte 3. Bestanden zijn opgevuld tot een
+  veelvoud van 128 bytes met vuil, die vulling staat ACHTER de tegels
+  (bron: re-Duke/src/formats/tileset.js, dat de indeling renderend valideerde;
+  "kop 64 of 128" hieronder was een misverstand: 8064 = 3 + 50*160 + 61 vulling)
   `breedte x hoogte` groepjes van 5 bytes = 8 pixels, rij voor rij van links naar
   rechts: byte 0 dekkingsmasker, daarna blauw, groen, rood, helder; bit 7 = linkse
   pixel. De bitbanen vormen EGA-kleurindex `rood*4 + groen*2 + blauw + helder*8` in
@@ -99,7 +102,7 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
       herkend; en `centLines` in `cadv` schoof de tekstpointer naar de
       0-afsluiter in plaats van erlangs, waardoor elk gesprek na de eerste
       regel in een lus bleef hangen. Debug-merkers op $0348 (bandbuffer,
-      vrij zolang er niet geladen wordt) in `src/screens.asm`/`src/venom.asm`
+      vrij zolang er niet geladen wordt) in `src/screens.asm`/`src/duke.asm`
       houden de etappes van het verhaal tot de speel-IRQ in de gaten.
 - [ ] Levelkaarten (`CAMP 1` enz.) nabouwen.
 
@@ -142,3 +145,33 @@ python3 "$S/c64beeld.py" bitmap build/pc_titel.png assets/pc/titel_mc  # omzette
   matchlijn kan de pending-vlag laten staan. De schermen en de speel-lus
   hebben nu een boedelhond die $d012/$d015/$d01a herstelt; een spel dat
   "op 0x98 bevriest" is meestal zo'n pauze, niet.crash.
+
+### MAN0..4 zijn Dukes eigen sprites (gemeten 2026-12-01)
+Eerdere conclusie "geen blauwe broek" was een decoderverstoring: de tegels
+beginnen op byte 3, niet op 64.bron: VorticonCmdr/re-Duke (src/engine/duke.js,
+src/formats/tileset.js) + lethal-guitar/Duke1Decomp (GAME.C, GFX.ASM):
+* Eén pc-spriteframe = vier tegels van 16x16 (TL, TR, BL, BR): Duke is 32x32.
+* Frame-index is één vlak veld 0..47 over man0..3, twaalf framen per bestand
+  (man4 wordt door géén executable geladen): 0..3 loop-links, 4..7 loop-rechts,
+  8/9 klimmen, 10/11 vallen (man0); 0/1 staan (man1); 2..11 tuimelen met
+  springschoenen (man1/man2); 4..11 klampen (man2); 0/1 klampen+schieten,
+  2..7 omtrekken, 8/9 pijnwitset (man3).
+* Kleuren: haar geel, huid/shirt zalm, vest cyaan/magenta, geweer wit/grijs,
+  jeans blauw (man1 lokaal 85,85,255 is de heldere zoom). De C64-poort bouwt
+  Duke uit twee overlappende sprites (bovenlijf multicolor + blauwe
+  hires-benen, 11 regels lager) met exact die silhouet en palette; data wordt
+  gegenereerd door tools/duke_c64.py uit de originele MAN-bestanden.
+* Ook de speler-LAADbegindata van de kop van wereldtegels werkt zo: de
+  "vulling" hoort achterin het bestand; de kop is 3 bytes.
+
+### Twee valkuilen die de benen-costume weken成本 kostten (2026-12-01)
+* `spritePos` zette het masker van het benen-sprite op 0 (`lda #0 / sta spM+7`):
+  het jeans-sprite werd daardoor nooit in $d015 aangezet. Moet `lda #1` zijn.
+* De boedelhond in de speel-lus schreef `$d015 = 1` (alleen bit 0) om de
+  raster-IRQ in te stellen en wisde daarmee elke sprite van de speler.
+  Nu: `lda $d015 / ora #1 / sta $d015`.
+Les: VICE's remote-monitor steunt op dezelfde raster-IRQ; een boedelhond die
+`$d015` platst maakt sprites onzichtbaar in elke meet-opbouw maar niet in de
+emulator-selftest. Monitor-bewijs: `break exec <adres>` na de $d015-schrijvers
+in irqFrame en `registers`/`m` op dat moment; gewone `m`-stalen van $d015 in
+de hoofd-lus zijn waardeloos zolang er meer schrijvers zijn.

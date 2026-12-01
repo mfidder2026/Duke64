@@ -1,14 +1,14 @@
-# Build Venom Trail with Kick Assembler.
+# Build Duke Nukem with Kick Assembler.
 #   -Run     start the game in VICE (x64sc)
 #   -Ntsc    start it as an NTSC C64 (with -Run)
-#   -Disk    also write build\venom-trail.d64 (needs c1541 from VICE)
+#   -Disk    also write build\duke.d64 (needs c1541 from VICE)
 #   -Timing  coloured border = CPU time used per frame
 # Tools: set KICKASS_JAR and VICE_DIR, or keep them at ..\..\kick and ..\..\vice.
 # Python converts the Tiled levels (levels\*.tmx -> src\gen\levels.asm); without it the
 # converted file in src\gen is used as it is.
-# Packing (build\venom-trail.prg): Python, cc65 and the packer of Commodore64_Gameserver
+# Packing (build\duke.prg): Python, cc65 and the packer of Commodore64_Gameserver
 # (GAMESERVER_DIR, or ..\..\Commodore64_Gameserver). Without them the disk gets the
-# unpacked build\venom.prg.
+# unpacked build\duke.prg.
 param([switch]$Run, [switch]$Ntsc, [switch]$Disk, [switch]$Timing)
 
 $root  = $PSScriptRoot
@@ -30,30 +30,30 @@ if ($python) {
     Write-Host "No Python: using the converted levels in src\gen as they are"
 }
 
-$kaArgs = @('-jar', $kick, "$root\src\venom.asm", '-odir', $out, '-vicesymbols', '-showmem')
+$kaArgs = @('-jar', $kick, "$root\src\duke.asm", '-odir', $out, '-vicesymbols', '-showmem')
 if ($Timing) { $kaArgs += @('-define', 'TIMING') }
 & java @kaArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$prg = "$out\venom.prg"
+$prg = "$out\duke.prg"
 if ((Test-Path "$packer\pack.py") -and $python) {
     & python "$root\tools\pack.py" $packer
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    $prg = "$out\venom-trail.prg"
+    $prg = "$out\duke.prg"
 } else {
-    Write-Host "No packer ($packer) or no Python: the disk gets the unpacked venom.prg"
+    Write-Host "No packer ($packer) or no Python: the disk gets the unpacked duke.prg"
 }
 
 if ($Disk) {
-    $d64 = "$out\venom-trail.d64"
+    $d64 = "$out\duke.d64"
     Remove-Item $d64 -ErrorAction SilentlyContinue
-    & "$vice\c1541.exe" -format "venom trail,vt" d64 $d64 -write $prg "venom trail" | Out-Null
+    & "$vice\c1541.exe" -format "duke nukem,dn" d64 $d64 -write $prg "duke nukem" | Out-Null
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Write-Host "Disk image: $d64"
 }
 
 if ($Run) {
-    $vArgs = @('-autostartprgmode','1','-moncommands',"`"$out\venom.vs`"")
+    $vArgs = @('-autostartprgmode','1','-moncommands',"`"$out\duke.vs`"")
     if ($Ntsc) { $vArgs += '-ntsc' }
     $vArgs += @('-autostart',"`"$prg`"")
     Start-Process -FilePath "$vice\x64sc.exe" -ArgumentList $vArgs

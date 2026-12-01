@@ -1,5 +1,5 @@
 // =====================================================================
-//  VENOM TRAIL - C64 action platformer
+//  DUKE NUKEM - C64 action platformer (port van de pc-versie)
 //  Kick Assembler 5.x
 //
 //  Screen: VIC bank 1. Multicolor characters, 38 columns, 24 rows.
@@ -58,6 +58,7 @@
 .label par      = $2c
 .label tgt      = $2d           // high byte of the buffer drawn into
 .label tick     = $54           // test builds: frames since the start
+.label wdP      = $55           // boedelhond van de speel-lus (hoge tick-byte: inAUTO alleen nul)
 
 .label SPRITES  = $5000
 .const SPRPTR   = (SPRITES-$4000)/64
@@ -216,7 +217,19 @@ play: {
         lda #$98              // merk A8: speel-IRQ aan
         sta $0348
 
-loop:   lda frameF
+loop:   inc wdP                 // boedelhond: een monitorpauze binnen de
+        bne !+                  // raster-match kan de pending-vlag laten
+        inc wdP+1               // staan; richt de frame-IRQ dan opnieuw in
+        beq !+
+        lda #0
+        sta wdP
+        sta wdP+1
+        lda #LFRAME
+        sta $d012
+        lda $d015
+        ora #1                  // alleen de vlag bijzetten: de
+        sta $d015               // sprite-aanzetten blijven zo intact
+!:      lda frameF
         beq loop
 #if PROFILE
         jsr profStart

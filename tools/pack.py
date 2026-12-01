@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Pack build/venom.prg into build/venom-trail.prg (about half the size, so it loads about twice as fast).
+Pack build/duke.prg into build/duke.prg (about half the size, so it loads about twice as fast).
 
     python tools/pack.py <packer dir>
 
@@ -16,12 +16,12 @@ build = os.path.join(root, "build")
 sys.path.insert(0, sys.argv[1])
 import pack  # noqa: E402
 
-with open(os.path.join(build, "venom.prg"), "rb") as f:
+with open(os.path.join(build, "duke.prg"), "rb") as f:
     data = f.read()
 load = data[0] | data[1] << 8
 image = bytearray(0xFFFB - 0x0400)
 image[load - 0x0400:load - 0x0400 + len(data) - 2] = data[2:]
-img = os.path.join(build, "venom-image.prg")
+img = os.path.join(build, "duke-image.prg")
 with open(img, "wb") as f:
     f.write(bytes([0x00, 0x04]) + image)
-pack.pack(img, os.path.join(build, "venom-trail.prg"), entry=0x080D)
+pack.pack(img, os.path.join(build, "duke.prg"), entry=0x080D)

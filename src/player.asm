@@ -836,7 +836,9 @@ spritePos: {
         beq !+
 off:    lda #0
         beq hid
-!:      lda sprY
+!:      lda sprY                // het bovenlijf begint 11 regels hooger:
+        sec                     // hij is nu 32 regels hoog, als op de pc
+        sbc #11
 hid:    sta spY
         lda frm
         clc
@@ -874,13 +876,13 @@ jsetY:  sta spY+7
         sta spP+7
         lda #JEANS_COL
         sta spC+7
-        lda #0
+        lda #1
         sta spM+7
 joff:   rts
 }
 
 //   frame: 0 std 1-4 run 5 jump 6 fall 7 climb | +8 mirrored
-JMAP:   .byte 0,1,2,3,4,5,5,0, 6,7,8,9,10,11,11,6
+JMAP:   .byte 0,1,2,3,4,5,6,0, 8,9,10,11,12,13,14,8   // klim leent de standbenen
 
 solTab:
         .fill 256, i < solKind.size() ? solKind.get(i) : S_NONE

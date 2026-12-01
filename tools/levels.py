@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Venom Trail level tool.
+Duke Nukem level tool.
 
     python tools/levels.py tileset          levels/tiles.png from the tile art in src/tiles.asm
     python tools/levels.py sketch A.txt B.tmx   an ASCII sketch -> a Tiled map
@@ -137,7 +137,7 @@ def write_tmx(path, props, tiles, objs):
         t = ' type="int"' if isinstance(v, int) else ""
         lines.append(f'  <property name="{k}"{t} value="{v}"/>')
     lines += [' </properties>',
-              ' <tileset firstgid="1" name="venom" tilewidth="16" tileheight="16" tilecount="64" columns="8">',
+              ' <tileset firstgid="1" name="duke" tilewidth="16" tileheight="16" tilecount="64" columns="8">',
               '  <image source="tiles.png" width="128" height="128"/>', ' </tileset>',
               f' <layer id="1" name="tiles" width="{W}" height="{H}">', '  <data encoding="csv">']
     rows = [",".join(str(t + 1) for t in tiles[y * W:(y + 1) * W]) for y in range(H)]
