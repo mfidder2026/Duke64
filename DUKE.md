@@ -164,7 +164,7 @@ src/formats/tileset.js) + lethal-guitar/Duke1Decomp (GAME.C, GFX.ASM):
 * Ook de speler-LAADbegindata van de kop van wereldtegels werkt zo: de
   "vulling" hoort achterin het bestand; de kop is 3 bytes.
 
-### Twee valkuilen die de benen-costume weken成本 kostten (2026-12-01)
+### Twee valkuilen die de benen weken kostten (2026-12-01)
 * `spritePos` zette het masker van het benen-sprite op 0 (`lda #0 / sta spM+7`):
   het jeans-sprite werd daardoor nooit in $d015 aangezet. Moet `lda #1` zijn.
 * De boedelhond in de speel-lus schreef `$d015 = 1` (alleen bit 0) om de
