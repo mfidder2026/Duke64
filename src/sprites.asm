@@ -1,13 +1,15 @@
 // =====================================================================
-//  Kael: multicolor sprites, 12x21 MC pixels, drawn facing right.
-//  "." = transparent  "1" = $d025  "2" = sprite colour  "3" = $d026
+//  Duke: multicolor sprite, 12x21 MC pixels, drawn facing right.
+//  Blue jeans form a hires overlay sprite that shares his position.
+//  "." = transparent  "1" = $d025 skin  "2" = red shirt  "3" = $d026 grey hair/gun
 //  Frames 0-7 face right, 8-15 are the same frames mirrored (left).
-//  0 stand, 1-4 run, 5 jump, 6 fall, 7 climb (15 = climb, mirrored).
+//  0 stand, 1-4 run, 5 jump, 6 fall, 7 climb.
 // =====================================================================
 
-.const SPR_MC1  = 8             // orange: armoured jacket (stands out against brown ruins)
-.const SPR_MC2  = 15            // light grey: helmet, shoulder plates, gun, boots
-.const SPR_COL  = 13            // light green: visor and ammo belt
+.const SPR_MC1  = 8             // skin and boots, shared with the enemies
+.const SPR_MC2  = 15            // light grey: flat-top hair and the pistol
+.const SPR_COL  = 2             // red: the shirt
+.const JEANS_COL = 6            // blue: the jeans overlay
 
 .const F_STAND  = 0
 .const F_RUN    = 1
@@ -16,70 +18,112 @@
 .const F_CLIMB  = 7
 .const F_LEFT   = 8
 
-.var upper = List().add(         // helmet with a green visor, respirator, shoulder plates, heavy gun
-    "...3333.....",
-    "..333333....",
-    "..33322222..",
-    "..33322223..",
-    "...1133333..",
-    "...111133...",
-    "333111111...",
-    "3331111113..",
-    "331111333333",
-    "33111133333.",
-    "..1111.33...",
-    "..111111....",
+.var upper = List().add(        // flat-top hair, face, red shirt, pistol in the right hand
+    "...33333....",
+    "...33333....",
+    "...31113....",
+    "...1111.....",
+    "....111.....",
     "..222222....",
-    "..111111....",
-    "..1111111...")
+    ".22222222...",
+    ".222222221..",
+    ".12222222133",
+    ".11222222133",
+    "..222222..3.",
+    "..222222....",
+    "..222222....")
+.var climbTop = List().add(     // both hands up on the ladder rungs
+    "...33333....",
+    "...33333....",
+    "...31113....",
+    "2..1111..2..",
+    "2..111...2..",
+    "22222222222.",
+    ".222222222..",
+    ".222222222..",
+    "..22222222..",
+    "..2222222...",
+    "..2222222...",
+    "..2222222...",
+    "..2222222...")
 .var legStand = List().add(
-    "..111.111...", "...11.11....", "...11.11....", "...11.11....", "...33.33....", "..333.333...")
+    "JJJJJJ......",
+    "JJJJJJ......",
+    "JJ..JJ......",
+    "JJ..JJ......",
+    "JJ..JJ......",
+    ".11.11......",
+    ".111.11.....",
+    ".111.11.....")
 .var legRunA = List().add(
-    "..1111111...", ".111...111..", ".11.....11..", "11.......11.", "33.......333", "3...........")
+    "JJJJJJ......",
+    "JJJJJJ......",
+    "JJ....JJ....",
+    "JJ....JJ....",
+    "JJ....JJ....",
+    ".11...11....",
+    ".111..111...",
+    ".111..111...")
 .var legRunB = List().add(
-    "..111111....", "...1111.....", "...11.11....", "...11..11...", "...33..333..", "..333.......")
+    "JJJJJJ......",
+    "JJJJJJ......",
+    ".JJ.JJ......",
+    ".JJ.JJ......",
+    ".JJ.JJ......",
+    "..11.11.....",
+    "..111.111...",
+    "..111.111...")
 .var legRunC = List().add(
-    "..1111111...", "..11...111..", "..11....11..", ".11......11.", ".33......333", "333.........")
+    "JJJJJJ......",
+    "JJJJJJ......",
+    "..JJJJ......",
+    "..JJJJ......",
+    ".JJ..JJ.....",
+    ".11..11.....",
+    ".111.111....",
+    ".111.111....")
 .var legRunD = List().add(
-    "..111111....", "...1111.....", "...1111.....", "....111.....", "....333.....", "...3333.....")
-.var legJump = List().add(
-    "..1111111...", ".1111.111...", ".11...11....", ".33..11.....", "333..33.....", ".....333....")
-.var legFall = List().add(
-    "..111.111...", "..11...11...", "..11...11...", "..33...33...", ".333...333..", "............")
-.var climb = List().add(         // from behind, one arm up
-    "..3.........",
-    "..1..3333...",
-    "..1.333333..",
-    "..1.333333..",
-    "..1113333...",
-    "...111111...",
-    "..33111113..",
-    "..331111133.",
-    "...111111.1.",
-    "...111111.3.",
-    "...111111...",
-    "...222222...",
-    "...111111...",
-    "...111111...",
-    "...111111...",
-    "...111.111..",
-    "...11...11..",
-    "...11...11..",
-    "...11...33..",
-    "...33...333.",
-    "..333.......")
+    "JJJJJJ......",
+    "JJJJJJ......",
+    "JJ..JJJ.....",
+    "JJ...JJ.....",
+    "JJ....JJ....",
+    ".11...11....",
+    ".111..111...",
+    ".111..111...")
+.var legJump = List().add(      // knees up, boots tucked under him
+    "JJJJJJ......",
+    "JJJJJJ......",
+    "JJJJJJJ.....",
+    "JJJ..JJJ....",
+    ".11...11....",
+    ".111..111...",
+    "............",
+    "............")
+.var legClimb = legStand
 
-.function withLegs(legs) {
+.function frame(u, legs) {
     .var f = List()
-    .for (var i=0; i<15; i++) .eval f.add(upper.get(i))
-    .for (var i=0; i<6; i++) .eval f.add(legs.get(i))
+    .for (var i=0; i<13; i++) .eval f.add(u.get(i))
+    .for (var i=0; i<8; i++) .eval f.add(legs.get(i))
     .return f
 }
 .var frames = List().add(
-    withLegs(legStand), withLegs(legRunA), withLegs(legRunB), withLegs(legRunC),
-    withLegs(legRunD), withLegs(legJump), withLegs(legFall), climb)
+    frame(upper, legStand), frame(upper, legRunA), frame(upper, legRunB), frame(upper, legRunC),
+    frame(upper, legRunD), frame(upper, legJump), frame(upper, legJump), frame(climbTop, legClimb))
 
-.var sprPix = Hashtable().put(".", 0, "1", 1, "2", 2, "3", 3)
+// de broek: alleen de benen van dezelfde poses, zes rechts en zes gespiegeld
+// de benen naar 21 rijen: bovenlijf-ruimte blijft leeg, de broek dekt de benen af
+.function jeansFrame(legs) {
+    .var f = List()
+    .for (var i=0; i<13; i++) .eval f.add("............")
+    .for (var i=0; i<8; i++) .eval f.add(legs.get(i))
+    .return f
+}
+.var jeans = List().add(jeansFrame(legStand), jeansFrame(legRunA), jeansFrame(legRunB),
+                        jeansFrame(legRunC), jeansFrame(legRunD), jeansFrame(legJump))
+
+.var sprPix = Hashtable().put(".", 0, "J", 0, "1", 1, "2", 2, "3", 3)
 .function sprRow(s, mirror) {
     .var bytes = List()
     .for (var b=0; b<3; b++) {
@@ -101,6 +145,29 @@
             .for (var r=0; r<21; r++) {
                 .var b = sprRow(fr.get(r), m == 1)
                 .byte b.get(0), b.get(1), b.get(2)
+            }
+            .byte 0
+        }
+    }
+}
+.macro Jeans() {
+    .for (var m=0; m<2; m++) {
+        .for (var f=0; f<jeans.size(); f++) {
+            .var fr = jeans.get(f)
+            .if (fr.size() != 21) .error "jeans frame " + f + " has " + fr.size() + " rows"
+            .for (var r=0; r<21; r++) {
+                .var s = fr.get(r)
+                .var bytes = List()
+                .for (var b=0; b<3; b++) {
+                    .var v = 0
+                    .for (var p=0; p<4; p++) {
+                        .var x = b*4 + p
+                        .if (m == 1) .eval x = 11 - x
+                        .eval v = v*4 + (s.substring(x, x+1) == "J" ? 2 : 0)
+                    }
+                    .eval bytes.add(v)
+                }
+                .byte bytes.get(0), bytes.get(1), bytes.get(2)
             }
             .byte 0
         }

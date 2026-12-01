@@ -131,6 +131,12 @@ irqText: {
         pha
         tya
         pha
+        // een pauze van de monitors kan er vóór asl $d019 voor zorgen dat
+        // de pending-vlag binnen de rasterlijn blijft: hertrippel haar
+        sta $d012               // zet het raster-matchbit in $d019 terug
+        asl $d019               // master uit, raster aan: wacht op de volgende
+        lda #1
+        sta $d015
         lda picMode             // a bitmap owns the registers now
         bne snd
         lda #$1b
@@ -140,12 +146,12 @@ irqText: {
         lda #$2e                // screen $4800, characters $7800
         sta $d018
 snd:
-        lda #1
-        sta $d015
         jsr soundTick
         inc frameF
-        asl $d019
-        pla
+        asl $d019               // afvlaggen en de master weer uit
+        lda #1
+        sta $d015               // hertrippel de raster-match voor de volgende
+        pla                     // frame (oud werkend patroon)
         tay
         pla
         tax
@@ -158,11 +164,25 @@ waitFrames: {
         tax
 !:      lda #0
         sta frameF
+        lda #0
+        sta wdog
+        lda #255
+        sta wdog+1
+!:      inc wdog
+        bne !+
+        inc wdog+1
+        beq jam                // een seconde zonder frame-IRQ: de VIC zat
+        lda #LFRAME             // in een pending-val van een monitorpauze:
+        sta $d012               // richt de raster-IRQ opnieuw in
+        lda #1
+        sta $d015
 !:      lda frameF
-        beq !-
+        beq !---
         dex
         bne !--
         rts
+jam:    jmp jam
+wdog:   .word 0
 }
 
 // fire: C = 1 when it is pressed now (and was not before)

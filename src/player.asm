@@ -849,8 +849,38 @@ hid:    sta spY
 !:      sta spC
         lda #1
         sta spM
-        rts
+        // de blauwe broek: een hires-sprite op dezelfde plek, slot 7
+        lda dyT
+        ora boomT               // dynamiet en ontploffingen eisen slot 7 op
+        bne joff
+        lda dieT
+        bne jhid
+        lda invT                // same blink as the body
+        and #4
+        beq jok
+jhid:   lda #0
+        bne jsetY
+jok:    lda sprY
+jsetY:  sta spY+7
+        lda spX
+        sta spX+7
+        lda spXH
+        sta spXH+7
+        lda frm
+        tax
+        lda JMAP,x
+        clc
+        adc #JEANSPTR
+        sta spP+7
+        lda #JEANS_COL
+        sta spC+7
+        lda #0
+        sta spM+7
+joff:   rts
 }
+
+//   frame: 0 std 1-4 run 5 jump 6 fall 7 climb | +8 mirrored
+JMAP:   .byte 0,1,2,3,4,5,5,0, 6,7,8,9,10,11,11,6
 
 solTab:
         .fill 256, i < solKind.size() ? solKind.get(i) : S_NONE

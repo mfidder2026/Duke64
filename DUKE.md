@@ -127,3 +127,18 @@ python3 tools/dn1.py render pc-original/DN.DN1 build/pc_titel.png      # origine
 python3 "$S/c64beeld.py" bitmap build/pc_titel.png assets/pc/titel_mc  # omzetten naar C64
 "$S/build.sh" titel_show.asm                                            # titel op de C64 tonen
 ```
+
+### Meer testkvellingen (gemeten 2026-12-01)
+- Merk 0x97 (level geladen) wordt door 0x98 (speel-IRQ aan) overschreven:
+  wie op 0x97 wacht ziet niets. Suksel signaal = merker 0x98 en de tick op
+  $54/$55 loopende houden (in warp ~800 fps), plus screenshots.
+- Screenshots van 22 seconden warp-spel zijn een momentopname van een
+  razende race: laat de motor een paar seconden draaien en maak meerdere
+  shots; een zwart ogend shot kan een doorlaatmoment zijn.
+- De toetsen van het verhaal werken alleen via de KERNAL-buffer ($0277 +
+  $00c6) zolang de buffer leeg is; blind pellen tussen de wachters door
+  wordt genegeerd. Wacht op $00c6=00 en pel dan pas.
+- De frame-IRQ is een eenmalige raster-IRQ: een monitorpauze binnen de
+  matchlijn kan de pending-vlag laten staan. De schermen en de speel-lus
+  hebben nu een boedelhond die $d012/$d015/$d01a herstelt; een spel dat
+  "op 0x98 bevriest" is meestal zo'n pauze, niet.crash.

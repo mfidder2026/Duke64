@@ -62,6 +62,8 @@
 .label SPRITES  = $5000
 .const SPRPTR   = (SPRITES-$4000)/64
 .label BOSSSPR  = $5a00
+.label JEANS    = $5d00
+.const JEANSPTR = (JEANS-$4000)/64
 
 #import "tiles.asm"
 #import "soundids.asm"
@@ -97,6 +99,9 @@ start: {
         sta $d021
         sta $d015
         sta $d011
+        lda #0                  // KERNAL-toetsenbuffer leeg: toetsen die
+        sta $c6                 // tijdens het laden werden getypt mogen de
+        sta $c7                 // verhaalschermen niet overslaan
         jsr ntscCheck
         lda $dd02               // VIC bank 1 ($4000-$7fff)
         ora #3
@@ -1002,6 +1007,8 @@ rowHi:  .fill NROWS, >(i*40)
         EnemySprites()
 *=BOSSSPR "Boss sprites"
         BossSprites()
+*=JEANS "Duke jeans"
+        Jeans()
 
 *=TILES "Tile tables"
 TILETL: .fill NTILES, 4*i
