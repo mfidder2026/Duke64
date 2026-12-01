@@ -7,40 +7,55 @@
 //    Below it the HUD: 8 sprites with 2 lines of text.
 //  Two screen buffers: a coarse step copies the shown buffer shifted into
 //  the other one, draws the new edge column/row from the map and swaps
-//  at the frame IRQ. The colour RAM (colour per character, COLTAB) is
+//  at the frame IRQ. The colour RAM (colour per character, lvCol) is
 //  rebuilt in the next frame, ahead of the raster beam.
 //
 //  Memory (the build stops when a block runs over its limit):
+//    $0400-$07ff  map rows (not seen by the VIC in bank 1)
 //    $080d-$3fff  code
-//    $4000-$5fff  VIC bank 1, loaded with the program and never written:
-//                 charset, screens SCR0/SCR1, Duke, enemies, bosses, jeans
+//    $4000-$5fff  VIC bank 1, loaded with the program: the level's
+//                 charset, screens SCR0/SCR1, Duke, enemies,
+//                 jeans; $5f00-$5fff map rows
 //    $6000-$7fff  VIC bank 1, built while running (the title picture's
-//                 bitmap lands here too): MAP, tile tables, HUD font and
-//                 sprites, text font. tilesInit/fontInit rebuild them.
-//    $8000-$cfff  more code, text screens, music, levels
-//    $e000-$fff9  RAM under the KERNAL: the packed title picture. It is
-//                 loaded at $6000 and copied up by hiCopy at the start.
+//                 bitmap lands here too): map rows, HUD font ($7200) and
+//                 sprites ($7400), the text font ($7800, map rows while
+//                 playing). levelLoad and fontInit rebuild them.
+//    $8000-$cfff  more code, the level's tables, text screens, music
+//    $d000-$dfff  RAM under the I/O: the level's packed map (read with
+//                 $01 = $34 while levelLoad unpacks it)
+//    $e000-$fff9  RAM under the KERNAL: the packed title picture, then
+//                 map rows. hiCopy copies the title and the packed map up
+//                 from where the program loaded them ($6000).
+//  The map is 128 x 90 tiles, one byte each, in rows of 128 bytes that
+//  may lie anywhere (mapLo/mapHi per row); empty rows share one slot.
 // =====================================================================
 
 .const MAPW     = 128           // level size in tiles
-.const MAPH     = 32
+.const MAPH     = 90
 .const NROWS    = 22            // buffer rows drawn (21 visible + the partial one)
 .const MAXX     = (MAPW*2-40)*8+7
 .const MAXY     = (MAPH*2-NROWS)*8+7
+.const MC1_COL  = 15            // $d022: light grey (the pc's light grey walls)
+.const MC2_COL  = 11            // $d023: dark grey
 .const LBOT     = 55+21*8       // raster line under the playfield
 .const LFRAME   = 250           // raster line of the frame IRQ
 
 .label CHARSET  = $4000
 .label SCR0     = $4800
 .label SCR1     = $4c00
-.label MAP      = $6000         // MAPW*MAPH tile numbers (levelLoad)
-.label TILES    = $7000         // tile tables, built by tilesInit:
-.label TILETL   = TILES         //   char of each tile's top left corner,
-.label TILETR   = TILES+$40     //   top right, ... (all four in one page)
-.label TILEBL   = TILES+$80
-.label TILEBR   = TILES+$c0
-.label COLTAB   = TILES+$100    // colour RAM value per character code
-.label PIC      = $6000         // a picture's bitmap (title, faces): over MAP and TILES
+.label PIC      = $6000         // a picture's bitmap (title, faces): over the map rows
+.label IOMAP    = $d000         // the level's packed map, under the I/O
+.label HIROWS   = $f600         // map rows under the KERNAL, after the title
+// the 128-byte slots for map rows, in the order they are filled (the text
+// font last: fontInit rebuilds it after a level)
+.var rowSlots = List()
+.for (var a=$6000; a<$7200; a=a+$80) .eval rowSlots.add(a)
+.for (var a=$7600; a<$7800; a=a+$80) .eval rowSlots.add(a)
+.for (var a=HIROWS; a<$ff80; a=a+$80) .eval rowSlots.add(a)
+.for (var a=$0400; a<$0800; a=a+$80) .eval rowSlots.add(a)
+.eval rowSlots.add($5f00)
+.eval rowSlots.add($5f80)
+.for (var a=$7800; a<$8000; a=a+$80) .eval rowSlots.add(a)
 
 // zero page
 .label camXL    = $10           // camera in pixels
@@ -75,7 +90,6 @@
 
 .label SPRITES  = $5000         // Duke's 16 frames, then the enemies from $5400
 .const SPRPTR   = (SPRITES-$4000)/64
-.label BOSSSPR  = $5800         // 12 frames
 .label JEANS    = $5b00         // 16 frames, one per frame of Duke
 .const JEANSPTR = (JEANS-$4000)/64
 .const BANKFIX  = $6000         // end of what the VIC bank holds from the load
@@ -89,7 +103,7 @@
 #endif
 }
 
-#import "tiles.asm"
+#import "gen/level1_def.asm"
 #import "soundids.asm"
 #import "zp.asm"
 #import "sprites.asm"
@@ -172,18 +186,36 @@ ntscCheck: {
 pal:    rts
 }
 
-// copy the block that runs at $e000 (under the KERNAL) from where the
-// program loaded it ($6000); whole pages, see the check at hiEnd
+// copy the blocks that run at $e000 (under the KERNAL: the title) and
+// $d000 (under the I/O: the packed map) from where the program loaded
+// them ($6000); whole pages, see the checks at hiEnd and ioEnd
 hiCopy: {
         lda #<hiLoad
-        sta mapP
-        lda #>hiLoad
-        sta mapP+1
-        lda #<hiRun
+        ldx #>hiLoad
+        ldy #>hiRun
+        jsr pages
+        lda #>[hiEnd-hiRun+$ff]
+        sta cnt
+        jsr copy
+        lda #<ioLoad
+        ldx #>ioLoad
+        ldy #>ioRun
+        jsr pages
+        lda #>[ioEnd-ioRun+$ff]
+        sta cnt
+        lda #$34                // all RAM: the I/O is not in the way
+        sta $01
+        jsr copy
+        lda #$35
+        sta $01
+        rts
+pages:  sta mapP
+        stx mapP+1
+        sty dst+1
+        lda #0
         sta dst
-        lda #>hiRun
-        sta dst+1
-        ldx #>[hiEnd-hiRun+$ff]
+        rts
+copy:   ldx cnt
         ldy #0
 !:      lda (mapP),y
         sta (dst),y
@@ -196,41 +228,8 @@ hiCopy: {
         rts
 }
 
-// the tile tables at TILES: tile t is the characters 4t..4t+3, and every
-// character takes the colour of its tile. The title picture overwrites
-// this page, so each level builds it again.
-tilesInit: {
-        ldx #0
-        ldy #0
-!:      txa
-        asl
-        asl
-        sta TILETL,x
-        ora #1
-        sta TILETR,x
-        eor #3                  // 4t+1 -> 4t+2
-        sta TILEBL,x
-        ora #1
-        sta TILEBR,x
-        lda tileColSrc,x
-        sta COLTAB,y
-        sta COLTAB+1,y
-        sta COLTAB+2,y
-        sta COLTAB+3,y
-        iny
-        iny
-        iny
-        iny
-        inx
-        cpx #NTILES
-        bne !-
-        rts
-}
-.errorif NTILES != 64, "tilesInit and the tables at TILES need exactly 64 tiles"
-tileColSrc: .fill NTILES, i < tileCol.size() ? tileCol.get(i) : 8
-
 // ---------------------------------------------------------------------
-// play the level in `level` until Kael reaches the exit or the game is over
+// play the level in `level` until Duke reaches the exit or the game is over
 play: {
         sei
         lda #0
@@ -246,11 +245,9 @@ play: {
         sta HUDSPR+$100,x
         inx
         bne !-
-        jsr tilesInit           // a title picture may have overwritten them
         jsr levelLoad
         Mark($97)               // level loaded
         jsr actorsInit
-        jsr bossInit
         jsr playerInit
         jsr ciaKeys             // keyboard and joystick ports, see screens.asm
         jsr animate
@@ -354,10 +351,11 @@ dt_halt: jmp dt_halt
         jsr follow
         jsr moveCam
         jsr spritePos
-        lda held                // the HUD: not in the frame of the colour RAM
-        ora colPend             // nor in one with a coarse step
-        bne !+
+        lda held                // the HUD and the moving characters: not in
+        ora colPend             // the frame of the colour RAM nor in one
+        bne !+                  // with a coarse step
         jsr hudStep
+        jsr animStep
 !:      jsr calcRegs
 #if TIMING
         lda #0
@@ -375,7 +373,7 @@ dt_halt: jmp dt_halt
         sta $d01a
         sta $d015
         cli
-        rts
+        jmp fontInit            // map rows stood in the text font
 }
 
 nmi:    rti
@@ -438,11 +436,16 @@ yes:    lda prE
         sta profMax
         lda prE+1
         sta profMax+1
+        lda tick                // and when (profAt)
+        sta profAt
+        lda tick+1
+        sta profAt+1
 no:     rts
 }
 prE:    .word 0
 prS:    .word 0
 profMax: .word 0, 0
+profAt: .word 0
 #endif
 
 #import "player.asm"
@@ -812,7 +815,7 @@ cmp1:   lda (dst),y
         pha
         lda (dst),y
         tay
-        lda COLTAB,y
+        lda lvCol,y
         sta tmp
         pla
         tay
@@ -894,31 +897,23 @@ drawRow: {
         adc cy
         lsr                     // tile row, C = bottom half
         tay
-        bcs bot
-        lda #<TILETL
-        ldx #<TILETR
+        ldx #0
         bcc !+
-bot:    lda #<TILEBL
-        ldx #<TILEBR
-!:      sta rdA+1
-        stx rdB+1
-        lda #>TILETL            // all four tables in one page
+        ldx #4
+!:      lda drTab,x
+        sta rdA+1
+        lda drTab+1,x
         sta rdA+2
+        lda drTab+2,x
+        sta rdB+1
+        lda drTab+3,x
         sta rdB+2
-        tya                     // mapP = MAP + row*128 + cx/2
-        lsr
-        sta mapP+1
-        lda #0
-        ror
-        sta mapP
-        lda cx
+        lda cx                  // mapP = the row + cx/2
         lsr
         php
-        clc
-        adc mapP
+        ora mapLo,y
         sta mapP
-        lda mapP+1
-        adc #>MAP
+        lda mapHi,y
         sta mapP+1
         lda #0
         sta cnt
@@ -932,24 +927,23 @@ even:   ldy #0
         lda (mapP),y
         tax
         ldy cnt
-rdA:    lda TILETL,x
+rdA:    lda lvTL,x
         sta (dst),y
         iny
         cpy #40
         beq done
         sty cnt
 right:  ldy cnt
-rdB:    lda TILETR,x
+rdB:    lda lvTR,x
         sta (dst),y
         iny
         sty cnt
         inc mapP
-        bne !+
-        inc mapP+1
-!:      cpy #40
+        cpy #40
         bne even
 done:   rts
 }
+drTab:  .word lvTL, lvTR, lvBL, lvBR
 
 // draw buffer column A (into the buffer tgt) from the map
 drawCol: {
@@ -961,35 +955,25 @@ drawCol: {
         clc
         adc tmp
         lsr                     // tile column, C = right half
-        sta tmp
-        bcs rt
-        lda #<TILETL
-        ldx #<TILEBL
+        sta dcCol
+        ldx #0
         bcc !+
-rt:     lda #<TILETR
-        ldx #<TILEBR
-!:      sta rdT+1
-        stx rdU+1
-        lda #>TILETL
+        ldx #4
+!:      lda dcTab,x
+        sta rdT+1
+        lda dcTab+1,x
         sta rdT+2
+        lda dcTab+2,x
+        sta rdU+1
+        lda dcTab+3,x
         sta rdU+2
         lda cy
         and #1
         sta par
-        lda cy                  // mapP = MAP + (cy/2)*128 + column
+        lda cy
         lsr
-        lsr
-        sta mapP+1
-        lda #0
-        ror
-        sta mapP
-        lda tmp
-        clc
-        adc mapP
-        sta mapP
-        lda mapP+1
-        adc #>MAP
-        sta mapP+1
+        sta dcRow
+        jsr rowP
         lda #NROWS
         sta cnt
 cl:     ldy #0
@@ -997,22 +981,18 @@ cl:     ldy #0
         tax
         lda par
         bne bt
-rdT:    lda TILETL,x
+rdT:    lda lvTL,x
         sta (dst),y
         lda #1
         sta par
         jmp nx
 bt:
-rdU:    lda TILEBL,x
+rdU:    lda lvBL,x
         sta (dst),y
         lda #0
         sta par
-        lda mapP
-        clc
-        adc #MAPW
-        sta mapP
-        bcc nx
-        inc mapP+1
+        inc dcRow
+        jsr rowP
 nx:     lda dst
         clc
         adc #40
@@ -1022,7 +1002,17 @@ nx:     lda dst
 !:      dec cnt
         bne cl
         rts
+rowP:   ldy dcRow               // mapP = row dcRow, column dcCol
+        lda mapLo,y
+        ora dcCol
+        sta mapP
+        lda mapHi,y
+        sta mapP+1
+        rts
 }
+dcTab:  .word lvTL, lvBL, lvTR, lvBR
+dcCol:  .byte 0
+dcRow:  .byte 0
 
 // ---------------------------------------------------------------------
 // colour RAM from the shown buffer: colour per character code
@@ -1037,7 +1027,7 @@ colourFront: {
         ldx #36
     !:  .for (var k=0; k<4; k++) {
             ldy scr+r*40+k,x
-            lda COLTAB,y
+            lda lvCol,y
             sta $d800+r*40+k,x
         }
         dex
@@ -1085,32 +1075,28 @@ rowHi:  .fill NROWS, >(i*40)
 .errorif * > CHARSET, "the code runs into the charset: $" + toHexString(*)
 
 *=CHARSET "Charset"
-        Charset()
+        LvCharset()
 
 *=SPRITES "Sprites"
         Sprites()
 *=SPRITES+$400 "Enemy sprites"
         EnemySprites()
-.errorif * > BOSSSPR, "the enemy sprites run into the boss sprites"
-*=BOSSSPR "Boss sprites"
-        BossSprites()
-.errorif * > JEANS, "the boss sprites run into the jeans"
+.errorif * > JEANS, "the enemy sprites run into the jeans"
 *=JEANS "Duke jeans"
         Jeans()
-.errorif * > BANKFIX, "the jeans run into $6000, which MAP and the title overwrite"
+.errorif * > $5f00, "the jeans run into the map rows at $5f00"
 
 *=$8000 "More code and data"
-#import "gen/levels.asm"
+#import "levels.asm"
 #import "level.asm"
-#import "boss.asm"
 #import "screens.asm"
 #import "sound.asm"
 .errorif * > $d000, "code and data run into the I/O area: $" + toHexString(*)
 
-// loaded at $6000 with the program, run at $e000: hiCopy moves it up before
-// $6000-$7fff is used. Copied in whole pages, so it must end below $ff00
-// (the IRQ and NMI vectors are at $fffa-$ffff).
-*=BANKFIX "High block (copied to $e000)"
+// loaded at $6000 with the program, run at $e000 and $d000: hiCopy moves
+// them up before $6000-$7fff is used. Copied in whole pages: the title
+// must end below the map rows at HIROWS, the map below $e000.
+*=BANKFIX "High blocks (copied to $e000 and $d000)"
 hiLoad:
 .pseudopc $e000 {
 hiRun:
@@ -1118,5 +1104,12 @@ klaTitle:
         .fill klaBin.getSize(), klaBin.get(i)
 hiEnd:
 }
-.errorif hiEnd > $ff00, "the high block reaches the vectors: $" + toHexString(hiEnd)
-.errorif * > $8000, "the high block's load image runs into $8000"
+.errorif $e000 + ((hiEnd-hiRun+$ff)>>8)*$100 > HIROWS, "the title (whole pages) runs into the map rows at HIROWS: $" + toHexString(hiEnd)
+ioLoad:
+.pseudopc IOMAP {
+ioRun:
+        LvMapZ()
+ioEnd:
+}
+.errorif ioEnd > $e000, "the packed map runs out of the RAM under the I/O"
+.errorif * > $8000, "the high blocks' load image runs into $8000"

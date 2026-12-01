@@ -703,87 +703,26 @@ play:   lda #<klaTitle
 tpKey:  .byte 0
 }
 
-// unpack klaTitle: bitmap -> PIC ($6000), screen -> SCR0, colours ->
-// $d800, and the background colour -> $d021
+// unpack the picture at klaSrc (tools/kla_pack.py: three LZ streams):
+// bitmap -> PIC ($6000), screen -> SCR0, colours -> $d800, and the
+// background colour -> $d021
 klaDecode: {
         lda #<PIC
-        sta klaDst
-        lda #>PIC
-        sta klaDst+1
-        jsr klaSec
+        ldx #>PIC
+        jsr sec
         lda #<SCR0
-        sta klaDst
-        lda #>SCR0
-        sta klaDst+1
-        jsr klaSec
+        ldx #>SCR0
+        jsr sec
         lda #0
-        sta klaDst
-        lda #$d8
-        sta klaDst+1
-        jsr klaSec
+        ldx #$d8
+        jsr sec
         ldy #0
         lda (klaSrc),y
         sta $d021
         rts
-klaSec: ldy #0
-        lda (klaSrc),y
-        sta klaCnt
-        iny
-        lda (klaSrc),y
-        sta klaCnt+1
-        jsr kAdv2
-        ldx #0
-        stx klaGot
-        stx klaGot+1
-seco:   lda klaGot
-        cmp klaCnt
-        lda klaGot+1
-        sbc klaCnt+1
-        bcs endsec
-        ldy #0
-        lda (klaSrc),y
-        jsr kAdv1
-        cmp #0
-        bmi isrun
-        clc
-        adc #1
-        sta klaTmp
-iscp:   ldy #0
-        lda (klaSrc),y
-        jsr kAdv1
-        jsr kPut
-        dec klaTmp
-        bne iscp
-        jmp seco
-isrun:  and #$7f
-        clc
-        adc #2
-        sta klaTmp
-        ldy #0
-        lda (klaSrc),y
-        jsr kAdv1
-        sta klaVal
-isfl:   lda klaVal
-        jsr kPut
-        dec klaTmp
-        bne isfl
-        jmp seco
-endsec: rts
-kPut:   ldy #0
-        sta (klaDst),y
-        inc klaDst
-        bne kP2
-        inc klaDst+1
-kP2:    rts
-kAdv1:  inc klaSrc
-        bne kA1
-        inc klaSrc+1
-kA1:    inc klaGot
-        bne kA2
-        inc klaGot+1
-kA2:    rts
-kAdv2:  jsr kAdv1
-        jmp kAdv1
+sec:    sta klaDst
+        stx klaDst+1
+        jmp lzUnpack
 }
 
 // The title picture (tools/titel_c64.py) is multicolor down to row 22

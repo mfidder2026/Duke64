@@ -2,31 +2,28 @@
 //  Sprites, bullets, enemies, pickups, dynamite, damage, score, HUD
 //
 //  Sprite slots in the playfield:
-//    0 Kael   1-2 his bullets   3-6 enemies (3-4 while a boss is there,
-//    who has 5-6)   7 the explosion or the dynamite
+//    0 Duke   1-2 his bullets   3-6 enemies   7 his jeans, or the explosion
 //  With more enemies on the screen than slots they take turns (flicker).
 //  Under the playfield the same 8 sprites show the HUD (2 text lines).
 //  A hidden sprite has Y = 0 (in the top border).
 // =====================================================================
 
 .const NB       = 2             // bullets
-.const NE       = 32            // enemies: 0-23 from the level, 24-31 shots and spawns
-.const NSPAWN   = 24
+.const NE       = 56            // enemies, all from the level
 .const HUDY     = 228
 .const HUDX     = 88
 .label HUDSPR   = $7400         // built at the start of each level (play)
 .const HUDPTR   = (HUDSPR-$4000)/64
 .label FONT     = $7200         // screen codes 0-63 from the character ROM (fontInit)
 
-.const E_GRUB   = 1
-.const E_WASP   = 2
-.const E_TURRET = 3
-.const E_GLOB   = 4
+// the enemy types (tools/pclevel.py writes them in the level's list)
+.const E_ROBOT  = 1             // small robot (pc 0x3010): walks, turns at walls and edges
+.const E_WHEEL  = 2             // wheeled robot (0x300d): walks fast, two hits
+.const E_CRAWLL = 3             // green wall crawler, its wall on the left (0x3016)
+.const E_CRAWLR = 4             // the same, its wall on the right (0x3017)
+.const E_BOMB   = 5             // bouncing bomb (0x3031): shots do nothing to it
 .const MAXHP    = 8
 .const LIVES    = 3
-.const DYFUSE   = 100
-.const MASKSEC  = 25
-.const POWERSEC = 20
 
 // zero page
 
@@ -189,7 +186,7 @@ gameInit: {
         rts
 }
 
-// the start of a level: enemies, pickups, Kael's state
+// the start of a level: enemies, pickups, Duke's state
 actorsInit: {
         lda #MAXHP
         sta health
@@ -199,16 +196,11 @@ actorsInit: {
         sta boomT
         sta boomBig
         sta keys
-        sta dynCnt
-        sta maskT
-        sta powerT
-        sta dyT
+        sta letNext
         sta dieT
         sta quit
         sta spExp
         sta eRot
-        lda #50
-        sta secT
         lda #203
         sta pMax
         ldx #NB-1
@@ -216,18 +208,10 @@ actorsInit: {
 !:      sta bAct,x
         dex
         bpl !-
-        ldx #NE-1
-!:      lda spT,x
-        sta eT,x
-        lda spXLo,x
-        sta eXL,x
-        lda spXHi,x
-        sta eXH,x
-        lda spYLo,x
-        sta eYL,x
+        ldx #NE-1               // levelLoad put type and place in
+!:      lda eYL,x
         sta eBY,x
-        lda spYHi,x
-        sta eYH,x
+        lda eYH,x
         sta eBYH,x
         lda #0
         sta eD,x
@@ -288,9 +272,9 @@ fontInit: {
         sta FONT+27*8,x
         dex
         bpl !-
-        ldx #15
-!:      lda iconSrc2,x
-        sta FONT+35*8,x
+        ldx #7
+!:      lda iconKey,x
+        sta FONT+36*8,x        // G_KEY
         dex
         bpl !-
         cli
@@ -298,18 +282,12 @@ fontInit: {
 iconSrc: .byte $00, $7e, $7e, $7e, $7e, $7e, $7e, $00   // 27 full block
         .byte $00, $7e, $42, $42, $42, $42, $7e, $00    // 28 empty block
         .byte $00, $66, $ff, $ff, $ff, $7e, $3c, $18    // 29 heart
-        .byte $04, $08, $10, $7e, $7e, $7e, $7e, $00    // 30 dynamite
-        .byte $3c, $42, $a5, $a5, $7e, $24, $3c, $18    // 31 gas mask
 icons:
-iconSrc2: .byte $0c, $18, $30, $7e, $0c, $18, $30, $00  // 35 power bolt
-        .byte $00, $60, $90, $9f, $95, $60, $00, $00    // 36 key
+iconKey: .byte $00, $60, $90, $9f, $95, $60, $00, $00   // 36 key
 }
 .const G_FULL   = 27
 .const G_EMPTY  = 28
 .const G_HEART  = 29
-.const G_DYN    = 30
-.const G_MASK   = 31
-.const G_BOLT   = 35
 .const G_KEY    = 36
 
 // ---------------------------------------------------------------------
@@ -318,45 +296,19 @@ actorsUpdate: {
         jsr fire
         jsr bullets
         jsr enemies
-        jsr bossUpdate
         jsr boom
-        jsr dynamite
         lda dieT
         bne !+
         jsr tileFx
-!:      jsr timers
-        lda invT
+!:      lda invT
         beq !+
         dec invT
 !:      rts
 }
 
-// the seconds of the gas mask and the power cell
-timers: {
-        dec secT
-        bne done
-        lda #50
-        ldx ntsc
-        beq !+
-        lda #60
-!:      sta secT
-        ldx #0
-        lda maskT
-        beq !+
-        dec maskT
-        inx
-!:      lda powerT
-        beq !+
-        dec powerT
-        inx
-!:      txa
-        beq done
-        jmp hudBuild
-done:   rts
-}
 
 // ---------------------------------------------------------------------
-// fire: a bullet from the gun while fire is held; down + fire: dynamite
+// fire: a bullet from the gun while fire is held
 fire: {
         lda dieT
         bne no
@@ -369,49 +321,14 @@ fire: {
         beq no
         lda climbing
         bne no
-        lda pressed
-        and #J_DOWN
-        beq shoot
-        lda newPress            // dynamite: a new press, on the ground
-        and #J_FIRE
-        beq no
-        lda onGnd
-        beq no
-        lda dynCnt
-        beq no
-        lda dyT
-        bne no
-        dec dynCnt
-        lda #DYFUSE
-        sta dyT
-        lda pxL
-        sec
-        sbc #4
-        sta dyXL
-        lda pxH
-        sbc #0
-        sta dyXH
-        lda pyL                 // the stick's sprite ends at his feet
-        sec
-        sbc #21-PH
-        sta dyYL
-        lda pyH
-        sbc #0
-        sta dyYH
-        lda #20
-        sta fireT
-        jmp hudBuild
-shoot:  ldx #NB-1
+        ldx #NB-1
 !:      lda bAct,x
         beq free
         dex
         bpl !-
 no:     rts
 free:   lda #10
-        ldy powerT
-        beq !+
-        lda #5
-!:      sta fireT
+        sta fireT
         lda #1
         sta bAct,x
         lda pyL                 // the gun is 8 pixels below the top of his head
@@ -484,12 +401,17 @@ bl:     stx eI
         jsr cellOf
         sta ty
         jsr kindAt
+        lda lvShot,x            // a box, a camera, a balloon: it changes
+        cmp #255
+        beq !+
+        jsr shootTile
+        ldx eI
+        jmp kill
+!:      lda lvKind,x
         ldx eI
         cmp #S_SOLID
         beq kill
         jsr hitEnemy
-        bcs kill
-        jsr hitBoss
         bcs kill
         lda bXL,x
         sta aXL
@@ -502,10 +424,7 @@ bl:     stx eI
         lda #SPRPTR+F_BULLET
         sta aP
         lda #BULLET_COL
-        ldy powerT
-        beq !+
-        lda #7
-!:      sta aC
+        sta aC
         lda #0
         sta aM
         inx
@@ -534,8 +453,6 @@ el:     dec hk
         lda cand,y
         tay
         lda eT,y
-        beq nx
-        cmp #E_GLOB
         beq nx
         sty slot
         tay
@@ -586,16 +503,14 @@ el:     dec hk
 nx:     jmp en
 hitIt:
         // hit
+        lda eT,y                // the bomb: the shot is gone, the bomb is not
+        cmp #E_BOMB
+        beq !+
         lda #6
         sta eF,y
-        lda #1
-        ldx powerT
-        beq !+
-        lda #2
-!:      sta tmp
         lda eHP,y
         sec
-        sbc tmp
+        sbc #1
         sta eHP,y
         beq dead
         bcs alive
@@ -672,10 +587,8 @@ boom: {
         lda spExp
         and #$7f
         sta spExp
-        lda dyT                 // the dynamite keeps slot 7
-        bne r
         sta spY+7
-r:      rts
+        rts
 !:      dec boomT
         lda boomXL
         sta aXL
@@ -711,246 +624,6 @@ r:      rts
         rts
 }
 
-// ---------------------------------------------------------------------
-// the dynamite: the fuse burns, then it blows up walls, crates and enemies
-dynamite: {
-        lda dyT
-        bne !+
-        rts
-!:      dec dyT
-        bne fuse
-        jmp blast
-fuse:   lda dyT
-        and #7
-        bne !+
-        lda #SFX_FUSE
-        jsr sfx
-!:      lda boomT               // an explosion has slot 7
-        bne done
-        lda dyXL
-        sta aXL
-        lda dyXH
-        sta aXH
-        lda dyYL
-        sta aYL
-        lda dyYH
-        sta aYH
-        lda dyT
-        lsr
-        lsr
-        and #1
-        clc
-        adc #SPRPTR+F_DYNA
-        sta aP
-        lda #2
-        sta aC
-        lda #1
-        sta aM
-        ldx #7
-        jmp place
-done:   rts
-
-blast:  lda dyXL                // the centre of the blast
-        clc
-        adc #10
-        sta blXL
-        lda dyXH
-        adc #0
-        sta blXH
-        lda dyYL
-        clc
-        adc #18
-        sta blYL
-        lda dyYH
-        adc #0
-        sta blYH
-        lda blXL
-        sec
-        sbc #24
-        sta boomXL
-        lda blXH
-        sbc #0
-        sta boomXH
-        lda blYL
-        sec
-        sbc #21
-        sta boomYL
-        lda blYH
-        sbc #0
-        sta boomYH
-        lda #24
-        sta boomT
-        lda #1
-        sta boomBig
-        lda #SFX_BIG
-        jsr sfx
-        // tiles: 5 wide, 3 high around it
-        lda blXL
-        sta wL
-        lda blXH
-        sta wH
-        jsr cellOf
-        sec
-        sbc #2
-        sta blC
-        lda blYL
-        sta wL
-        lda blYH
-        sta wH
-        jsr cellOf
-        sec
-        sbc #1
-        sta ty
-        lda #3
-        sta blN
-rl:     lda ty
-        cmp #MAPH
-        bcs nrow
-        lda blC
-        sta tx
-        lda #5
-        sta cnt
-cl:     lda tx
-        cmp #MAPW
-        bcs !+
-        jsr kindAt
-        cpx #T_CRACK
-        beq brk
-        cpx #T_CRATE
-        beq brk
-        cpx #T_BARREL
-        bne !+
-brk:    lda cnt
-        pha
-        lda #T_SKY
-        jsr setTile
-        pla
-        sta cnt
-!:      inc tx
-        dec cnt
-        bne cl
-nrow:   inc ty
-        dec blN
-        bne rl
-        // enemies near it
-        ldx #NE-1
-el:     lda eT,x
-        beq en
-        tay
-        lda eW,y
-        lsr
-        clc
-        adc eXL,x
-        sta wL
-        lda eXH,x
-        adc #0
-        sta wH
-        lda wL
-        sec
-        sbc blXL
-        sta wL
-        lda wH
-        sbc blXH
-        sta wH
-        jsr absW
-        cmp #40
-        bcs en
-        ldy eT,x
-        lda eH,y
-        lsr
-        clc
-        adc eYL,x
-        sta wL
-        lda eYH,x
-        adc #0
-        sta wH
-        lda wL
-        sec
-        sbc blYL
-        sta wL
-        lda wH
-        sbc blYH
-        sta wH
-        jsr absW
-        cmp #32
-        bcs en
-        lda eT,x
-        cmp #E_GLOB
-        bne !+
-        lda #0
-        sta eT,x
-        beq en
-!:      stx eI
-        txa
-        tay
-        jsr killEnemy
-        ldx eI
-en:     dex
-        bpl el
-        jsr blastBoss
-        // Kael, if he stands too close
-        lda pxL
-        clc
-        adc #PW/2
-        sta wL
-        lda pxH
-        adc #0
-        sta wH
-        lda wL
-        sec
-        sbc blXL
-        sta wL
-        lda wH
-        sbc blXH
-        sta wH
-        jsr absW
-        cmp #26
-        bcs !+
-        lda pyL
-        clc
-        adc #PH/2
-        sta wL
-        lda pyH
-        adc #0
-        sta wH
-        lda wL
-        sec
-        sbc blYL
-        sta wL
-        lda wH
-        sbc blYH
-        sta wH
-        jsr absW
-        cmp #26
-        bcs !+
-        jmp hurt
-!:      rts
-}
-blXL:   .byte 0
-blXH:   .byte 0
-blYL:   .byte 0
-blYH:   .byte 0
-blC:    .byte 0
-blN:    .byte 0
-
-// A = |wL/wH|, 255 if that is more
-absW: {
-        lda wH
-        bpl !+
-        lda #0
-        sec
-        sbc wL
-        sta wL
-        lda #0
-        sbc wH
-        sta wH
-!:      lda wH
-        beq !+
-        lda #255
-        rts
-!:      lda wL
-        rts
-}
 
 // ---------------------------------------------------------------------
 // the enemies near the camera move; then they get the free sprites
@@ -976,37 +649,45 @@ el:     stx eI
         adc #0
         bmi far
         cmp #1
-        bcc near
+        bcc ny
         bne far
         lda wL
         clc
         adc #64
         cmp #448-256
+        bcs far
+ny:     lda eYL,x               // and camY-48 <= y < camY+200
+        sec
+        sbc camYL
+        sta wL
+        lda eYH,x
+        sbc camYH
+        sta wH
+        lda wL
+        clc
+        adc #48
+        sta wL
+        lda wH
+        adc #0
+        bne far
+        lda wL
+        cmp #248
         bcc near
-far:    lda eT,x                // shots far away are gone
-        cmp #E_GLOB
-        bne !+
-        lda #0
-        sta eT,x
-!:      jmp en
+far:    jmp en
 near:   inc eA,x
         lda eF,x
         beq !+
         dec eF,x
 !:      lda eT,x
-        cmp #E_GRUB
-        bne !+
-        jsr grubMove
+        cmp #E_CRAWLL
+        bcs !+
+        jsr robotMove
         jmp sh
-!:      cmp #E_WASP
-        bne !+
-        jsr waspMove
+!:      cmp #E_BOMB
+        beq !+
+        jsr crawlMove
         jmp sh
-!:      cmp #E_TURRET
-        bne !+
-        jsr turretMove
-        jmp sh
-!:      jsr globMove
+!:      jsr bombMove
 sh:     ldx eI
         lda eT,x
         beq en
@@ -1028,11 +709,6 @@ en:     ldx eI
         // the sprites: start at a turning place in the list
 assign: lda #3
         sta slot
-        lda #7
-        ldx bossOn
-        beq !+
-        lda #5
-!:      sta lastS
         lda candN
         beq hide
         lda eRot
@@ -1051,7 +727,7 @@ loop:   ldy k
         bcs skip
         inc slot
         lda slot
-        cmp lastS
+        cmp #7
         beq hide
 skip:   inc k
         lda k
@@ -1062,7 +738,7 @@ skip:   inc k
 !:      dec kc
         bne loop
 hide:   ldx slot
-!:      cpx lastS
+!:      cpx #7
         bcs !+
         lda #0
         sta spY,x
@@ -1072,7 +748,6 @@ hide:   ldx slot
         rts
 k:      .byte 0
 kc:     .byte 0
-lastS:  .byte 0
 }
 cand:   .fill 12, 0
 
@@ -1100,39 +775,65 @@ enemyLook: {
 !:      sta aC
         lda #1
         sta aM
-        lda eA,x
+        lda eA,x                // the frame: every 8 frames the next
         lsr
         lsr
         lsr
-        and #1
+        and #3
+        sta lkF
         ldy eT,x
-        cpy #E_GRUB
-        bne !+
-        ldy eD,x
-        beq set
-        ora #2                  // facing left
-        bne set
-!:      cpy #E_TURRET
-        bne set
+        lda eAnim,y
+        beq set                 // 0: four frames in a row
+        cmp #2
+        beq rev
+        bcs one
+        lda lkF                 // 1: two frames per direction
+        and #1
+        sta lkF
         lda eD,x
-set:    ldy eT,x
+        asl
+        ora lkF
+        sta lkF
+        jmp set
+rev:    lda eD,x                // 2: backwards while going down
+        beq set
+        lda #3
+        sec
+        sbc lkF
+        sta lkF
+        jmp set
+one:    lda #0                  // 3: one frame
+        sta lkF
+set:    lda eFrm,y
         clc
-        adc eFrm,y
+        adc lkF
         sta aP
         rts
+lkF:    .byte 0
 }
 
-// the grub crawls along the ground and turns at walls and edges
-grubMove: {
+// a robot walks along the floor and turns at walls and edges. The small
+// one 7 of 8 frames (pc: 8 pixels every third of 16 steps a second), the
+// wheeled one every frame and every fourth twice (pc: 4 pixels a step)
+robotMove: {
+        lda eT,x
+        cmp #E_WHEEL
+        beq wheel
         lda eA,x
-        and #1
-        beq !+
+        and #7
+        bne step
         rts
-!:      lda eD,x
+wheel:  lda eA,x
+        and #3
+        bne step
+        jsr step
+        ldx eI
+step:   ldy eT,x
+        lda eD,x
         bne lf
-        lda eXL,x               // ahead: x + 20
+        lda eXL,x               // ahead: x + width
         clc
-        adc #20
+        adc eW,y
         sta wL
         lda eXH,x
         adc #0
@@ -1147,9 +848,12 @@ lf:     lda eXL,x
         sta wH
 chk:    jsr cellOf
         sta tx
-        lda eYL,x               // the wall: row of y + 4
+        ldx eI
+        ldy eT,x
+        lda eH,y                // the wall: half way down
+        lsr
         clc
-        adc #4
+        adc eYL,x
         sta wL
         lda eYH,x
         adc #0
@@ -1160,9 +864,10 @@ chk:    jsr cellOf
         ldx eI
         cmp #S_SOLID
         beq turn
-        lda eYL,x               // the floor: row of y + 8
+        ldy eT,x
+        lda eYL,x               // the floor: just under it
         clc
-        adc #8
+        adc eH,y
         sta wL
         lda eYH,x
         adc #0
@@ -1172,8 +877,6 @@ chk:    jsr cellOf
         jsr kindAt
         ldx eI
         cmp #S_SOLID
-        beq go
-        cmp #S_PLAT
         beq go
 turn:   lda eD,x
         eor #1
@@ -1192,210 +895,115 @@ r:      rts
         rts
 }
 
-// the wasp drone flies to and fro and bobs up and down
-waspMove: {
-        lda eA,x                // turn every 128 frames
-        and #127
-        bne !+
-        lda eD,x
-        eor #1
-        sta eD,x
-!:      lda eA,x
-        and #1
-        bne bob
-        lda eD,x
-        bne !+
-        inc eXL,x
-        bne bob
-        inc eXH,x
-        jmp bob
-!:      lda eXL,x
-        bne !+
-        dec eXH,x
-!:      dec eXL,x
-bob:    lda eA,x
-        lsr
-        lsr
-        and #15
-        tay
-        lda bobT,y
-        ldy #0
-        cmp #$80
-        bcc !+
-        dey
-!:      clc
-        adc eBY,x
-        sta eYL,x
-        tya
-        adc eBYH,x
-        sta eYH,x
-        rts
-}
-bobT:   .fill 16, round(6*sin(toRadians(i*360/16)))
-
-// the turret turns to Kael and spits a glob now and then
-turretMove: {
-        lda pxL                 // face him
-        cmp eXL,x
-        lda pxH
-        sbc eXH,x
-        lda #0
-        rol
-        sta eD,x
-        lda eA,x
-        and #127
-        bne no
-        lda pyL                 // only if he is at about the same height
-        sec
-        sbc eYL,x
-        sta wL
-        lda pyH
-        sbc eYH,x
-        sta wH
-        jsr absW
-        cmp #64
-        bcs no
-        ldx eI
-        lda eYL,x
-        clc
-        adc #2
-        sta gYL
-        lda eYH,x
-        adc #0
-        sta gYH
-        lda #0
-        sta gDY
-        sta gG
-        lda eD,x
-        beq lf
-        lda eXL,x
-        clc
-        adc #14
-        sta gXL
-        lda eXH,x
-        adc #0
-        sta gXH
-        lda #2
-        bne go
-lf:     lda eXL,x
-        sec
-        sbc #6
-        sta gXL
-        lda eXH,x
-        sbc #0
-        sta gXH
-        lda #-2
-go:     sta gDX
-        jsr spawnGlob
-        lda #SFX_BOSS
-        jsr sfx
-no:     ldx eI
-        rts
-}
-
-// a glob flies straight (or falls, with gG) until it hits a wall
-globMove: {
-        ldy #0                  // x += dx
-        lda eD,x
-        bpl !+
-        dey
-!:      clc
-        adc eXL,x
-        sta eXL,x
-        tya
-        adc eXH,x
-        sta eXH,x
-        lda eG,x                // gravity: dy + 1 every 6 frames
-        beq ny
+// a wall crawler climbs up and down its wall (pc: one pixel a step, 16 a
+// second; here 3 of 8 frames) and turns where the wall ends or something
+// is in its way
+crawlMove: {
         lda eA,x
         and #7
-        bne ny
-        lda eV,x
-        bmi !+
-        cmp #4
-        bcs ny
-!:      inc eV,x
-ny:     ldy #0
-        lda eV,x
-        bpl !+
-        dey
-!:      clc
-        adc eYL,x
-        sta eYL,x
-        tya
-        adc eYH,x
-        sta eYH,x
-        cmp #2                  // below the level
-        bcs gone
-        lda eXL,x               // into a wall?
+        tay
+        lda crawlT,y
+        bne !+
+        rts
+!:      lda eD,x
+        bne down
+        lda eYL,x               // up: the row of y - 1
+        sec
+        sbc #1
+        sta wL
+        lda eYH,x
+        sbc #0
+        sta wH
+        jmp row
+down:   ldy eT,x                // down: the row of y + height
+        lda eYL,x
         clc
-        adc #3
+        adc eH,y
+        sta wL
+        lda eYH,x
+        adc #0
+        sta wH
+row:    jsr cellOf
+        sta ty
+        ldx eI
+        ldy eT,x                // its own column: free ahead?
+        lda eW,y
+        lsr
+        clc
+        adc eXL,x
         sta wL
         lda eXH,x
         adc #0
         sta wH
         jsr cellOf
         sta tx
-        ldx eI
-        lda eYL,x
-        clc
-        adc #3
-        sta wL
-        lda eYH,x
-        adc #0
-        sta wH
-        jsr cellOf
-        sta ty
         jsr kindAt
         ldx eI
         cmp #S_SOLID
+        beq turn
+        ldy eT,x                // and still its wall beside it?
+        cpy #E_CRAWLL
+        bne rgt
+        lda eXL,x
+        sec
+        sbc #1
+        sta wL
+        lda eXH,x
+        sbc #0
+        sta wH
+        jmp wall
+rgt:    lda eXL,x
+        clc
+        adc eW,y
+        sta wL
+        lda eXH,x
+        adc #0
+        sta wH
+wall:   jsr cellOf
+        sta tx
+        jsr kindAt
+        ldx eI
+        cmp #S_SOLID
+        bne turn
+        lda eD,x
+        bne dn
+        lda eYL,x
         bne !+
-gone:   lda #0
-        sta eT,x
+        dec eYH,x
+!:      dec eYL,x
+        rts
+dn:     inc eYL,x
+        bne !+
+        inc eYH,x
 !:      rts
-}
-
-// a glob at gX, gY moving gDX, gDY (gG: it falls) in a free shot entry
-spawnGlob: {
-        ldx #NE-1
-!:      lda eT,x
-        beq free
-        dex
-        cpx #NSPAWN
-        bcs !-
-        rts
-free:   lda #E_GLOB
-        sta eT,x
-        lda gXL
-        sta eXL,x
-        lda gXH
-        sta eXH,x
-        lda gYL
-        sta eYL,x
-        lda gYH
-        sta eYH,x
-        lda gDX
+turn:   lda eD,x
+        eor #1
         sta eD,x
-        lda gDY
-        sta eV,x
-        lda gG
-        sta eG,x
-        lda #1
-        sta eA,x
-        sta eHP,x
-        lda #0
-        sta eF,x
         rts
 }
-gXL:    .byte 0
-gXH:    .byte 0
-gYL:    .byte 0
-gYH:    .byte 0
-gDX:    .byte 0
-gDY:    .byte 0
-gG:     .byte 0
+crawlT: .byte 1, 0, 0, 1, 0, 1, 0, 0
 
-// does enemy X touch Kael? then he is hurt (a glob is gone)
+// the bomb bounces on the spot (pc: a fixed profile of 14 steps)
+bombMove: {
+        inc eV,x
+        lda eV,x
+        cmp #48
+        bcc !+
+        lda #0
+        sta eV,x
+!:      tay
+        lda eBY,x
+        sec
+        sbc bounceT,y
+        sta eYL,x
+        lda eBYH,x
+        sbc #0
+        sta eYH,x
+        rts
+}
+bounceT: .fill 48, round(4*24*(i/48)*(1-i/48))
+
+// does enemy X touch Duke? then he is hurt
 touch: {
         lda dieT
         bne no
@@ -1442,17 +1050,12 @@ touch: {
         lda wL
         cmp tmp
         bcs no
-        lda eT,x
-        cmp #E_GLOB
-        bne !+
-        lda #0
-        sta eT,x
-!:      jmp hurt
+        jmp hurt
 no:     rts
 }
 
 // ---------------------------------------------------------------------
-// what Kael touches: at his head, middle and feet
+// what Duke touches: at his head, middle and feet
 tileFx: {
         jsr centreCol
         lda #2
@@ -1463,8 +1066,8 @@ tileFx: {
         jmp fxAt
 }
 fxAt: {
-        jsr kindCentre
-        lda fxTab,x
+        jsr kindCentre          // X = the tile at tx, ty
+        lda lvFx,x
         bne !+
         rts
 !:      cmp #FX_EXIT
@@ -1473,23 +1076,38 @@ fxAt: {
         lda #1                  // the exit
         sta quit
         rts
-!:      cmp #FX_CHECK
+!:      cmp #FX_HURT
         bne !+
-        jmp checkpoint
-!:      cmp #FX_GAS
-        bne !+
-        lda maskT
+        jmp hurt
+!:      cmp #FX_LOCKR
         bne no
-!:      jmp hurt
+        lda keys                // the red lock: up, with the red key
+        and #1
+        beq no
+        lda pressed
+        and #$01
+        beq no
+        lda lvAfter,x           // the lock goes dark ...
+        jsr setTile
+        lda keys
+        and #$fe
+        sta keys
+        lda #FX_DOORR           // ... and every red door opens
+        jsr openAll
+        lda #SFX_DOOR
+        jsr sfx
+        lda #$00                // 1000
+        ldx #$10
+        jmp addScore
 no:     rts
 
-pick:   sta pickFx              // a pickup: it disappears
-        lda #T_SKY
+pick:   sta pickFx              // a pickup: it becomes its after tile
+        lda lvAfter,x
         jsr setTile
-        lda #SFX_PICK
         ldy pickFx
-        cpy #FX_KEYB+1
-        bcs !+
+        lda #SFX_PICK
+        cpy #FX_KEYR
+        bne !+
         lda #SFX_KEY
 !:      jsr sfx
         ldy pickFx
@@ -1498,99 +1116,83 @@ pick:   sta pickFx              // a pickup: it disappears
         lda keys
         ora #1
         sta keys
-        jmp hudBuild
-!:      cpy #FX_KEYB
+        jmp score
+!:      cpy #FX_SODA
+        beq heal
+        cpy #FX_TURKEY
         bne !+
-        lda keys
-        ora #2
-        sta keys
-        jmp hudBuild
-!:      cpy #FX_MASK
+heal:   lda health
+        cmp #MAXHP
+        bcs score
+        inc health
+        bne score
+!:      cpy #FX_MOLECULE
         bne !+
-        lda #MASKSEC
-        sta maskT
-        jmp hudBuild
-!:      cpy #FX_DYN
-        bne !+
-        lda dynCnt
-        cmp #9
-        bcs h
-        inc dynCnt
-        inc dynCnt
-        lda dynCnt
-        cmp #10
-        bcc h
-        lda #9
-        sta dynCnt
-h:      jmp hudBuild
-!:      cpy #FX_MED
-        bne !+
-        lda health
-        clc
-        adc #4
-        cmp #MAXHP+1
-        bcc m
         lda #MAXHP
-m:      sta health
-        jmp hudBuild
-!:      cpy #FX_POWER
-        bne !+
-        lda #POWERSEC
-        sta powerT
-        jmp hudBuild
-!:      lda #$00                // a sample: 500
-        ldx #$05
-        jmp addScore
-pickFx: .byte 0
-}
-
-// a checkpoint: Kael starts here after losing a life
-checkpoint: {
-        lda tx                  // x = tx*16 + 3
-        sta rsXL
+        sta health
+        bne score
+!:      cpy #FX_BALLOON
+        beq big
+        cpy #FX_LETD
+        bcc score
+        tya                     // a letter: D U K E in this order, 10000
+        sec
+        sbc #FX_LETD
+        cmp letNext
+        beq !+
         lda #0
-        asl rsXL
-        rol
-        asl rsXL
-        rol
-        asl rsXL
-        rol
-        asl rsXL
-        rol
-        sta rsXH
-        lda rsXL
-        clc
-        adc #(16-PW)/2
-        sta rsXL
-        bcc !+
-        inc rsXH
-!:      lda ty                  // y = (ty+1)*16 - PH
+        sta letNext
+        beq score
+!:      inc letNext
+        lda letNext
+        cmp #4
+        bne score
+        lda #0
+        sta letNext
+big:    sei                     // 10000: the fifth and sixth BCD digits
+        sed
+        lda score+2
         clc
         adc #1
-        sta rsYL
+        sta score+2
+        cld
+        cli
+        jmp hudBuild
+score:  ldy pickFx
+        lda fxPts,y
+        cpy #FX_PHASE
+        bne !+
+        ldx anPhase             // flag and radio: what the clock says
+        lda phasePts,x
+!:      tax
+        beq !+
         lda #0
-        asl rsYL
-        rol
-        asl rsYL
-        rol
-        asl rsYL
-        rol
-        asl rsYL
-        rol
-        sta rsYH
-        lda rsYL
-        sec
-        sbc #PH
-        sta rsYL
-        bcs !+
-        dec rsYH
-!:      lda #T_CHECKON
+        jmp addScore
+!:      jmp hudBuild
+pickFx: .byte 0
+}
+letNext: .byte 0                // the next letter of D U K E
+// points of the pickups, hundreds in BCD (re-Duke, behaviour.js)
+fxPts:  .byte 0, $01, $02, $50, $20, 0, $01, $10, $10, 0, 0, 0, 0, 0
+phasePts: .byte $01, $05, $20, $50
+.errorif FX_BALLOON != 13 || FX_PHASE != 5, "fxPts follows the FX_ order of tools/pclevel.py"
+
+// a box, camera or balloon is hit: it becomes tile A (X = the tile, at tx, ty)
+shootTile: {
+        pha
+        lda lvFx,x
+        cmp #FX_CAMERA
+        bne !+
+        lda #$00                // a camera: 100
+        ldx #$01
+        jsr addScore
+!:      pla
         jsr setTile
-        lda #SFX_CHECK
+        lda #SFX_HIT
         jmp sfx
 }
 
-// Kael loses one health point (not while he still blinks from the last one)
+// Duke loses one health point (not while he still blinks from the last one)
 hurt: {
         lda invT
         ora dieT
@@ -1653,15 +1255,6 @@ dieStep: {
         sta health
         lda #90
         sta invT
-        lda #0
-        sta dyT
-        ldx #NE-1               // the shots are gone
-!:      lda #0
-        sta eT,x
-        dex
-        cpx #NSPAWN
-        bcs !-
-        jsr bossReset
         jsr jumpCam
         jsr animate
         jmp hudBuild
@@ -1669,8 +1262,8 @@ dieStep: {
 
 // ---------------------------------------------------------------------
 // HUD: 2 lines of 24 characters in the 8 sprites under the playfield
-//  0-5 score  7-8 lives  10-11 dynamite  13-15 mask  17-19 power  21-23 keys
-//  line 2: the level's name (or the boss's health) and Kael's health
+//  0-5 score  7-8 lives  21-23 keys
+//  line 2: the level's name and Duke's health
 hudText: .fill 48, 0
 
 hudBuild: {
@@ -1691,21 +1284,6 @@ hudBuild: {
         lda lives
         ora #$30
         sta hudText+8
-        lda #G_DYN
-        sta hudText+10
-        lda dynCnt
-        ora #$30
-        sta hudText+11
-        lda #G_MASK
-        sta hudText+13
-        lda maskT
-        ldx #14
-        jsr two
-        lda #G_BOLT
-        sta hudText+17
-        lda powerT
-        ldx #18
-        jsr two
         lda keys
         beq !+
         lda #G_KEY
@@ -1719,10 +1297,7 @@ hudBuild: {
         bcc !+
         lda #$02                // B
         sta hudText+23
-!:      lda bossOn              // line 2: the name, or BOSS and its health
-        cmp #2
-        beq boss
-        ldx level
+!:      ldx level               // line 2: the level's name
         lda lvNameLo,x
         sta mapP
         lda lvNameHi,x
@@ -1732,31 +1307,6 @@ hudBuild: {
         sta hudText+24,y
         dey
         bpl !-
-        jmp hp
-boss:   ldx #3
-!:      lda bossTxt,x
-        sta hudText+24,x
-        dex
-        bpl !-
-        lda bossHP              // a block per 10 points (or part of it)
-        ldy #0
-!:      cmp #1
-        bcc !+
-        iny
-        sbc #10
-        bcs !-
-!:      cpy #11
-        bcc !+
-        ldy #10
-!:
-        ldx #0
-!:      cpy #0
-        beq hp
-        lda #G_FULL
-        sta hudText+24+5,x
-        inx
-        dey
-        jmp !-
 hp:     ldx #0                  // health blocks: line 2, columns 16-23
 !:      lda #G_EMPTY
         cpx health
@@ -1783,27 +1333,7 @@ digits: pha
         sta hudText,x
         inx
         rts
-two:    ldy #$30                // A (0-99) as two digits at X, or "--" for 0
-        cmp #0
-        bne !+
-        lda #$2d
-        sta hudText,x
-        sta hudText+1,x
-        rts
-!:      cmp #10
-        bcc !+
-        sbc #10
-        iny
-        bne !-
-!:      ora #$30
-        sta hudText+1,x
-        tya
-        sta hudText,x
-        rts
 }
-.encoding "screencode_upper"
-bossTxt: .text "BOSS"
-.encoding "screencode_mixed"
 
 // draw 6 characters of the HUD per frame into the sprites
 hudStep: {
@@ -1851,18 +1381,26 @@ hudDstL: .fill 48, <(HUDSPR + floor(mod(i,24)/3)*64 + mod(mod(i,24),3) + (i<24 ?
 hudDstH: .fill 48, >(HUDSPR + floor(mod(i,24)/3)*64 + mod(mod(i,24),3) + (i<24 ? 0 : 33))
 
 // ---------------------------------------------------------------------
-// per enemy type (0 = none, 1 grub, 2 wasp, 3 turret, 4 glob)
-eW:     .byte 0, 20, 18, 14, 6
-eH:     .byte 0, 8, 9, 12, 6
-eOX:    .byte 0, 2, 3, 5, 7     // the hitbox in the sprite
-eOY:    .byte 0, 13, 4, 9, 7
-eCol:   .byte 0, E_GRUB_COL, E_WASP_COL, 10, 5      // 1-3 set by the level
-eFrm:   .byte 0, SPRPTR+F_GRUB, SPRPTR+F_WASP, SPRPTR+F_TURRET, SPRPTR+F_GLOB
-eMaxHP: .byte 0, 2, 1, 3, 1
-ptsLo:  .byte 0, $00, $50, $00, $00     // grub 100, wasp 250, turret 300
-ptsHi:  .byte 0, $01, $02, $03, $00
+// per enemy type (0 none, robot, wheeled robot, crawler left, crawler
+// right, bomb): the hitbox in the sprite (src/gen/enemies.asm), colour,
+// frames, hits, points (re-Duke: 100, 2500, 100, 100, none)
+eW:     .byte 0, EN_ROBOT_W, EN_WHEEL_W, EN_CRAWLL_W, EN_CRAWLR_W, EN_BOMB_W
+eH:     .byte 0, EN_ROBOT_H, EN_WHEEL_H, EN_CRAWLL_H, EN_CRAWLR_H, EN_BOMB_H
+eOX:    .byte 0, EN_ROBOT_OX, EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX
+eOY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY
+eCol:   .byte 0, EN_ROBOT_COL, EN_WHEEL_COL, EN_CRAWLL_COL, EN_CRAWLR_COL, EN_BOMB_COL
+eFrm:   .byte 0, SPRPTR+F_EN+EN_F_ROBOT, SPRPTR+F_EN+EN_F_WHEEL, SPRPTR+F_EN+EN_F_CRAWLL
+        .byte SPRPTR+F_EN+EN_F_CRAWLR, SPRPTR+F_EN+EN_F_BOMB
+eAnim:  .byte 0, 0, 1, 2, 2, 3  // enemyLook: 4 in a row, 2 per direction, backwards down, 1
+eMaxHP: .byte 0, 1, 2, 1, 1, 255
+ptsLo:  .byte 0, $00, $00, $00, $00, $00
+ptsHi:  .byte 0, $01, $25, $01, $01, $00
+// where the hitbox starts in the pc cell the enemy stands in (levelLoad):
+// the sprite in the cell's top left corner, the wheeled robot (32 pixels
+// on the pc, 24 here) 4 pixels in
+eSX:    .byte 0, EN_ROBOT_OX, 4+EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX
+eSY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY
 
-fxTab:  .fill 256, fxKind.containsKey(i) ? fxKind.get(i) : FX_NONE
 
 bAct:   .fill NB, 0
 bXL:    .fill NB, 0
@@ -1878,8 +1416,7 @@ eYH:    .fill NE, 0
 eBY:    .fill NE, 0
 eBYH:   .fill NE, 0
 eD:     .fill NE, 0
-eV:     .fill NE, 0
-eG:     .fill NE, 0
+eV:     .fill NE, 0                 // the bomb: where it is in its bounce
 eHP:    .fill NE, 0
 eA:     .fill NE, 0
 eF:     .fill NE, 0
@@ -1888,9 +1425,3 @@ boomXH: .byte 0
 boomYL: .byte 0
 boomYH: .byte 0
 
-// the level's enemies (levelLoad fills these)
-spT:    .fill NE, 0
-spXLo:  .fill NE, 0
-spXHi:  .fill NE, 0
-spYLo:  .fill NE, 0
-spYHi:  .fill NE, 0

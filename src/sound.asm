@@ -494,8 +494,6 @@ songs:  .byte 6
         .word tcbass, tclead, 0
         .byte 8
         .word tobass, tolead, 0
-        .byte 5
-        .word tbbass, tblead, 0
 
 // episode 1: E minor, steady
 .var em = "L2 E2 E2 B2 E2 E3 E2 B2 E2 "
@@ -524,9 +522,3 @@ tcbass: Track("I0 L8 C2 G2 L12 C3 !")
 tclead: Track("I1 L2 C4 E4 G4 C5 L4 E5 L2 D5 E5 L8 G5 L4 r !")
 tobass: Track("I0 L16 A2 L8 F2 E2 A1 !")
 tolead: Track("I2 L4 A4 G4 E4 C4 L8 B3 L16 A3 !")
-// the boss
-.var be = "L1 E2 E2 E3 E2 F2 F2 F3 F2 E2 E2 E3 E2 D#2 D#2 D#3 D#2 "
-.var bg = "L1 G2 G2 G3 G2 G#2 G#2 G#3 G#2 G2 G2 G3 G2 F#2 F#2 F#3 F#2 "
-tbbass: Track("I0 " + rep(be, 4) + rep(bg, 4))
-tblead: Track("I1 L2 E5 r E5 F5 L4 E5 B4 L2 C5 B4 C5 D5 L8 B4 L2 E5 r E5 F5 L4 G5 E5 L4 F5 D#5 L8 B4 " +
-              "L2 G5 r G5 G#5 L4 G5 D5 L2 D#5 D5 D#5 F5 L8 D5 L2 G5 r G5 G#5 L4 A#5 G5 L4 G#5 F#5 L8 D#5")

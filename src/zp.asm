@@ -16,27 +16,6 @@
 .label mVo      = $9d           // its SID register offset (0, 7, 14)
 .label sfxW     = $9e           // effect waveform
 
-// boss.asm
-.label bossOn   = $7a           // 0 none, 1 waiting, 2 fighting, 3 dying
-.label bossHP   = $7b
-.label bsXL     = $7c
-.label bsXH     = $7d
-.label bsYL     = $7e
-.label bsYH     = $7f
-.label bsT      = $80           // attack timer
-.label bsD      = $81           // direction
-.label bsF      = $82           // flash after a hit
-.label bsA      = $83           // animation
-.label bsBYL    = $84           // base y
-.label bsBYH    = $85
-.label bossTy   = $a0
-.label bsMinL   = $a1           // where it may move
-.label bsMinH   = $a2
-.label bsMaxL   = $a3
-.label bsMaxH   = $a4
-.label bsS      = $a5           // pause / count
-.label bsW      = $a6           // wave
-
 // level.asm
 .label lvP      = $8a           // 2 bytes
 .label stT      = $87           // setTile scratch
@@ -49,12 +28,10 @@
 .label coP      = $ac           // 2 bytes: colour RAM position
 .label txCol    = $ae
 .label tEn      = $af           // sprites on in a text screen
-.label klaSrc   = $b0           // 2 bytes: the packed title being read
-.label klaDst   = $b2           // 2 bytes: where its bytes land
-.label klaCnt   = $b4           // 2 bytes: packed length of a section
-.label klaGot   = $b6           // 2 bytes: packed bytes read so far
-.label klaTmp   = $b8           // 1: run or literal length
-.label klaVal   = $b9           // 1: byte to repeat
+.label klaSrc   = $b0           // 2 bytes: the packed stream being read (lzUnpack)
+.label klaDst   = $b2           // 2 bytes: where its bytes land (or the map position)
+.label lzM      = $b4           // 2 bytes: where a repeat copies from
+.label lzP      = $b6           // 2 bytes: lzRows, the address of a map position
 .label picMode  = $ba           // 1: a bitmap owns the VIC registers
 
 // actors.asm
@@ -74,10 +51,6 @@
 .label slot     = $63
 .label score    = $64           // 3 bytes BCD, low first
 .label keys     = $67           // bit 0 red, bit 1 blue
-.label dynCnt   = $68
-.label maskT    = $69           // seconds left
-.label powerT   = $6a
-.label secT     = $6b
 .label lives    = $6c
 .label level    = $6d
 .label quit     = $6e           // 1 level done, 2 game over
@@ -86,11 +59,6 @@
 .label rsXH     = $71
 .label rsYL     = $72
 .label rsYH     = $73
-.label dyT      = $74           // dynamite fuse
-.label dyXL     = $75
-.label dyXH     = $76
-.label dyYL     = $77
-.label dyYH     = $78
 .label spExp    = $79           // sprites to expand (X and Y)
 .label eRot     = $86
 .label blank    = $8c           // screen off until the colours are in

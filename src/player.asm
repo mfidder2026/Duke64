@@ -1,5 +1,5 @@
 // =====================================================================
-//  Kael: input, physics and collision with the tiles
+//  Duke: input, physics and collision with the tiles
 //
 //  Position in world pixels: px = left edge of the hitbox, py = its top
 //  (PW x PH). py also has 4 fraction bits (pyS = py*16 + fraction); the
@@ -120,21 +120,21 @@ cellOf: {
 
 // A = the kind of the tile at tx, ty; X = the tile
 kindAt: {
-        lda ty                  // MAP + ty*128 + tx
-        lsr
-        tax
-        lda #0
-        ror
+        ldy ty                  // the row's slot + tx
+        cpy #MAPH
+        bcs out
+        lda mapLo,y
         ora tx
         sta mapP
-        txa
-        clc
-        adc #>MAP
+        lda mapHi,y
         sta mapP+1
         ldy #0
         lda (mapP),y
         tax
-        lda solTab,x
+        lda lvKind,x
+        rts
+out:    lda #S_NONE             // above or below the map: air
+        tax
         rts
 }
 
@@ -528,7 +528,7 @@ moveX: {
         lda #1
         sta moved
         rts
-solid:  jsr doorTry             // a door opens if he has its key
+solid:                          // (doors open at their lock, actors.asm)
 block:  lda tx                  // against the tile: its edge
         sta npxL
         lda #0
@@ -562,41 +562,6 @@ lft:    lda npxL
 dxv:    .byte 0
 }
 
-// X = the tile at tx, ty in his way: a door with its key opens (all of it)
-doorTry: {
-        cpx #T_DOORR
-        bne !+
-        lda keys
-        and #1
-        bne open
-        rts
-!:      cpx #T_DOORB
-        bne no
-        lda keys
-        and #2
-        beq no
-open:   stx dTile
-        lda ty
-        pha
-!:      dec ty                  // up to its top
-        jsr kindAt
-        cpx dTile
-        beq !-
-        inc ty
-!:      jsr kindAt
-        cpx dTile
-        bne !+
-        lda #T_SKY
-        jsr setTile
-        inc ty
-        jmp !-
-!:      pla
-        sta ty
-        lda #SFX_DOOR
-        jmp sfx
-no:     rts
-dTile:  .byte 0
-}
 
 // ty = the tile row of py + A
 rowAt: {
@@ -979,15 +944,11 @@ hid:    sta spY
         adc #SPRPTR
         sta spP
         lda #SPR_COL
-        ldx maskT               // the gas mask on: a cyan visor
-        beq !+
-        lda #3
-!:      sta spC
+        sta spC
         lda #1                  // multicolor
         sta spM
         // the blue jeans: a hires sprite under the body, slot 7
-        lda dyT
-        ora boomT               // dynamite and explosions take slot 7
+        lda boomT               // an explosion takes slot 7
         bne joff
         lda dieT
         bne jhid
@@ -1032,5 +993,4 @@ dxT:    .byte 0
 dukeDXB: .fill 16, DUKE_DX_BODY.get(i) & $ff
 dukeDXJ: .fill 16, DUKE_DX_JEANS.get(i) & $ff
 
-solTab:
-        .fill 256, i < solKind.size() ? solKind.get(i) : S_NONE
+

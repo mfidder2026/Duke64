@@ -44,7 +44,6 @@ def symbols(path):
 SYM = symbols(VS)
 QUIT = SYM.get("quit", 0x6E)
 PXL = SYM.get("pxL", 0x30)
-TILES = SYM.get("TILES", 0x7000)
 
 
 class C64:
@@ -122,8 +121,12 @@ def speech(c64, name):
 
 
 def in_game(c64, name):
-    tiles = c64.mem(TILES, 4)
-    check(name + ": tegeltabellen", tiles == [0, 4, 8, 12], f"{TILES:04x}: {tiles}")
+    # the map rows (levelLoad): the roof of level 1 (row 25) is there, row 10 is empty
+    lo, hi = c64.mem(SYM["mapLo"], 91), c64.mem(SYM["mapHi"], 91)
+    roof = c64.mem(lo[25] + 256 * hi[25], 128)
+    empty = c64.mem(lo[10] + 256 * hi[10], 128)
+    check(name + ": kaartrijen", sum(1 for t in roof if t) > 40 and not any(empty),
+          f"rij 25: {sum(1 for t in roof if t)} tegels, rij 10: {sum(1 for t in empty if t)}")
     check(name + ": sprites aan", c64.mem(0xD015)[0] == 0xFF)
     check(name + ": achtergrond zwart", c64.mem(0xD021)[0] & 0x0F == 0, f"$d021 = {c64.mem(0xD021)[0] & 15}")
     chars = set(c64.mem(0x4800, 880)) | set(c64.mem(0x4C00, 880))

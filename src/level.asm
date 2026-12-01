@@ -14,12 +14,6 @@ levelLoad: {
         sta $d022
         lda lvMC2,x
         sta $d023
-        lda lvCol1,x
-        sta eCol+1
-        lda lvCol2,x
-        sta eCol+2
-        lda lvCol3,x
-        sta eCol+3
         lda lvSpXL,x            // the first respawn point is the start
         sta rsXL
         lda lvSpXH,x
@@ -30,22 +24,58 @@ levelLoad: {
         sta rsYH
 #if AUTO
         AutoSpawn()
-        ldx level
 #endif
-        lda lvMapLo,x
+        // the rows: stored row k in slot k, the empty rows in slot LV_ROWS
+        ldy #MAPH-1
+!:      ldx lvRowIx,y
+        cpx #255
+        bne !+
+        ldx #LV_ROWS
+!:      lda slotLo,x
+        sta mapLo,y
+        lda slotHi,x
+        sta mapHi,y
+        dey
+        bpl !--
+        lda #<LV_ROWS*128       // map position of the empty row: all 0
+        sta klaDst
+        lda #>LV_ROWS*128
+        sta klaDst+1
+        ldy #0
+        ldx #128
+!:      tya
+        jsr rowPut
+        dex
+        bne !-
+        lda mapLo               // a last row for drawCol's look ahead
+        sta mapLo+MAPH
+        lda mapHi
+        sta mapHi+MAPH
+        // the packed map, under the I/O: unpacked with all RAM switched in
+        lda #<IOMAP
+        sta klaSrc
+        lda #>IOMAP
+        sta klaSrc+1
+        lda #0
+        sta klaDst
+        sta klaDst+1
+        sei
+        lda #$34
+        sta $01
+        jsr lzRows
+        lda #$35
+        sta $01
+        cli
+        jsr animInit
+        // the enemies: count, then (type, cell x lo, hi, cell y lo, hi);
+        // each hitbox begins eSX/eSY into its cell (actorsInit does the rest)
+        lda #<lvEn
         sta lvP
-        lda lvMapHi,x
-        sta lvP+1
-        jsr unpack
-        // the enemies: count, then (type, x lo, x hi, y lo, y hi)
-        ldx level
-        lda lvEnLo,x
-        sta lvP
-        lda lvEnHi,x
+        lda #>lvEn
         sta lvP+1
         ldx #NE-1
         lda #0
-!:      sta spT,x
+!:      sta eT,x
         dex
         bpl !-
         ldy #0
@@ -54,83 +84,241 @@ levelLoad: {
         beq done
         iny
         ldx #0
-!:      lda (lvP),y
-        sta spT,x
+loop:   lda (lvP),y
+        sta eT,x
+        sta enT
         iny
         lda (lvP),y
-        sta spXLo,x
+        sta eXL,x
         iny
         lda (lvP),y
-        sta spXHi,x
+        sta eXH,x
         iny
         lda (lvP),y
-        sta spYLo,x
+        sta eYL,x
         iny
         lda (lvP),y
-        sta spYHi,x
+        sta eYH,x
         iny
+        sty enY
+        ldy enT
+        lda eXL,x
+        clc
+        adc eSX,y
+        sta eXL,x
+        bcc !+
+        inc eXH,x
+!:      lda eYL,x
+        clc
+        adc eSY,y
+        sta eYL,x
+        bcc !+
+        inc eYH,x
+!:      ldy enY
         inx
         cpx cnt
-        bne !-
+        bne loop
 done:   rts
+enT:    .byte 0
+enY:    .byte 0
 }
+.errorif LV_NEN > NE, "the level has more enemies than NE"
+.errorif LV_ROWS*128+128 > $ffff, "the map positions do not fit in 16 bits"
 
-// unpack the map at lvP into MAP
-unpack: {
-        lda #<MAP
-        sta dst
-        lda #>MAP
+// ---------------------------------------------------------------------
+// moving characters: their next frame (of four) is copied into the
+// charset in three parts, one per frame, so a frame lasts 3 frames
+// (pc: the 4-step cycle of tiles $40-$5df, about 16 per second)
+.const ANBYTES  = LV_NSLOT*8
+.const ANPART   = (ANBYTES+2)/3
+animInit: {
+        lda #0
+        sta anPhase
+        sta anPart
+        jsr animStep            // frame 0, all three parts
+        jsr animStep
+        // fall through
+}
+animStep: {
+        lda anPhase             // source: lvAnim + phase*ANBYTES + part*ANPART
+        asl
+        adc anPhase
+        adc anPart
+        tay
+        lda anSrcLo,y
+        sta src+1
+        lda anSrcHi,y
+        sta src+2
+        ldx anPart
+        lda anDstLo,x
         sta dst+1
-        ldy #0
-loop:   jsr get
-        cmp #64
-        bcs run
-        jsr put
-        bcc loop
-        rts
-run:    sbc #62                 // C = 1: 64 -> 2
-        sta cnt
-        jsr get
-        sta rt
-!:      lda rt
-        jsr put
-        bcs end
-        dec cnt
+        lda anDstHi,x
+        sta dst+2
+        ldy anCnt,x
+!:      dey
+src:    lda $ffff,y
+dst:    sta $ffff,y
+        tya
         bne !-
-        jmp loop
-end:    rts
-rt:     .byte 0
-get:    lda (lvP),y
-        inc lvP
-        bne !+
-        inc lvP+1
-!:      rts
-put:    sta (dst),y             // C = 1 after the last byte
-        inc dst
-        bne !+
-        inc dst+1
-        lda dst+1
-        cmp #>(MAP+MAPW*MAPH)
-        rts
-!:      clc
+        inx
+        cpx #3
+        bcc !+
+        lda anPhase
+        adc #0                  // C = 1: + 1
+        and #3
+        sta anPhase
+        ldx #0
+!:      stx anPart
         rts
 }
+anPart: .byte 0
+anPhase: .byte 0                // also the phase of the flag and radio points
+anSrcLo: .fill 12, <[lvAnim + floor(i/3)*ANBYTES + mod(i,3)*ANPART]
+anSrcHi: .fill 12, >[lvAnim + floor(i/3)*ANBYTES + mod(i,3)*ANPART]
+anDstLo: .fill 3, <[CHARSET + LV_SLOT0*8 + i*ANPART]
+anDstHi: .fill 3, >[CHARSET + LV_SLOT0*8 + i*ANPART]
+anCnt:  .fill 3, min(ANPART, ANBYTES - i*ANPART)
+.errorif LV_NSLOT == 0 || ANPART > 255, "animStep needs 1 to 95 moving characters"
+
+// ---------------------------------------------------------------------
+// LZ unpacker (tools/lzpack.py): the stream at klaSrc to klaDst, up to
+// its end mark. Tokens: 0LLLLLLL = L+1 literal bytes; 10LLLLLL oo = repeat
+// L+2 bytes from oo+1 back; 11LLLLLL lo hi = repeat L+3 bytes from hi:lo+1
+// back; $ff = the end.
+// lzUnpack writes to memory from klaDst on. lzRows writes map position
+// klaDst (0 = row 0, column 0 of the stored rows) into the row slots, so
+// the stored rows may lie anywhere (slotLo/slotHi).
+lzUnpack: {
+        ldx #0
+        beq lzRun
+}
+lzRows: {
+        ldx #4
+}
+lzRun: {
+        lda lzVec,x
+        sta put+1
+        lda lzVec+1,x
+        sta put+2
+        lda lzVec+2,x
+        sta get+1
+        lda lzVec+3,x
+        sta get+2
+        ldy #0
+next:   jsr byte
+        cmp #$ff
+        beq done
+        tax
+        bmi rep
+        inx                     // X+1 literal bytes
+!:      jsr byte
+        jsr put
+        dex
+        bne !-
+        beq next
+rep:    cmp #$c0
+        bcs long
+        and #$3f
+        adc #2                  // C = 0
+        tax
+        jsr byte                // from = to - (oo+1) = to + ~oo + $ff00
+        eor #$ff
+        clc
+        adc klaDst
+        sta lzM
+        lda #$ff
+        adc klaDst+1
+        sta lzM+1
+        jmp copy
+long:   and #$3f
+        clc
+        adc #3
+        tax
+        jsr byte                // from = to + ~(hi:lo)
+        eor #$ff
+        clc
+        adc klaDst
+        sta lzM
+        jsr byte
+        eor #$ff
+        adc klaDst+1
+        sta lzM+1
+copy:
+get:    jsr linGet
+        jsr put
+        dex
+        bne copy
+        beq next
+done:   rts
+put:    jmp linPut
+byte:   lda (klaSrc),y
+        inc klaSrc
+        bne !+
+        inc klaSrc+1
+!:      rts
+}
+lzVec:  .word linPut, linGet, rowPut, rowGet
+linPut: sta (klaDst),y
+        inc klaDst
+        bne !+
+        inc klaDst+1
+!:      rts
+linGet: lda (lzM),y
+        inc lzM
+        bne !+
+        inc lzM+1
+!:      rts
+// map position klaDst: row slot (klaDst >> 7), column (klaDst & 127)
+rowPut: pha
+        lda klaDst
+        asl
+        lda klaDst+1
+        rol
+        stx rpX
+        tax
+        lda klaDst
+        and #$7f
+        ora slotLo,x
+        sta lzP
+        lda slotHi,x
+        sta lzP+1
+        ldx rpX
+        pla
+        sta (lzP),y
+        inc klaDst
+        bne !+
+        inc klaDst+1
+!:      rts
+rowGet: lda lzM
+        asl
+        lda lzM+1
+        rol
+        stx rpX
+        tax
+        lda lzM
+        and #$7f
+        ora slotLo,x
+        sta lzP
+        lda slotHi,x
+        sta lzP+1
+        ldx rpX
+        lda (lzP),y
+        inc lzM
+        bne !+
+        inc lzM+1
+!:      rts
+rpX:    .byte 0
 
 // ---------------------------------------------------------------------
 // the tile at tx, ty becomes A: on the map, and in the shown buffer and
 // the colour RAM if it is in view (tx, ty are kept)
 setTile: {
         sta stT
-        lda ty
-        lsr
-        tax
-        lda #0
-        ror
+        ldy ty
+        lda mapLo,y
         ora tx
         sta mapP
-        txa
-        clc
-        adc #>MAP
+        lda mapHi,y
         sta mapP+1
         ldy #0
         lda stT
@@ -146,19 +334,19 @@ setTile: {
         sbc cy
         sta stR
         ldx stT
-        lda TILETL,x
+        lda lvTL,x
         jsr putC
         inc stC
         ldx stT
-        lda TILETR,x
+        lda lvTR,x
         jsr putC
         inc stR
         ldx stT
-        lda TILEBR,x
+        lda lvBR,x
         jsr putC
         dec stC
         ldx stT
-        lda TILEBL,x
+        lda lvBL,x
         jsr putC
         dec stR
         rts
@@ -191,37 +379,73 @@ putC: {
         clc
         adc #$d8
         sta dst+1
-        lda COLTAB,x
+        lda lvCol,x
         sta (dst),y
 no:     rts
 }
 
-// replace every tile A on the map by tile X (the boss gate opens)
+// replace every tile A on the map by tile X (the boss gate opens); A is
+// never 0 (the empty rows share one slot)
 replaceAll: {
         sta rpFrom
         stx rpTo
         lda #0
+        sta rpMode
+        beq scanMap
+}
+// every tile with the effect A becomes its lvAfter tile (a lock opens its doors)
+openAll: {
+        sta rpFrom
+        lda #1
+        sta rpMode
+}
+scanMap: {
+        lda #0
         sta ty
-yl:     lda #0
-        sta tx
-xl:     jsr kindAt
-        cpx rpFrom
-        bne !+
+yl:     ldy ty
+        lda lvRowIx,y           // an empty row has nothing to open
+        cmp #255
+        beq ny
+        lda mapLo,y
+        sta mapP
+        lda mapHi,y
+        sta mapP+1
+        ldy #0
+xl:     lda (mapP),y
+        ldx rpMode
+        beq !+
+        tax
+        lda lvFx,x
+!:      cmp rpFrom
+        bne nx
+        sty tx
+        lda (mapP),y
+        tax
         lda rpTo
-        jsr setTile
-!:      inc tx
+        ldy rpMode
+        beq !+
+        lda lvAfter,x
+!:      jsr setTile             // keeps tx, ty
+        ldy ty
+        lda mapLo,y
+        sta mapP
+        lda mapHi,y
+        sta mapP+1
+        ldy tx
+nx:     iny
         bpl xl
-        inc ty
+ny:     inc ty
         lda ty
         cmp #MAPH
         bne yl
         rts
+}
 rpFrom: .byte 0
 rpTo:   .byte 0
-}
+rpMode: .byte 0
 
 // ---------------------------------------------------------------------
-// the camera to Kael and the whole view drawn into the hidden buffer,
+// the camera to Duke and the whole view drawn into the hidden buffer,
 // which is shown next (the screen stays blank until its colours are in)
 jumpCam: {
         lda pxL                 // him a little left of the centre

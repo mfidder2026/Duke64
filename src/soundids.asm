@@ -20,5 +20,4 @@
 .const SONG_TITLE = 3
 .const SONG_CLEAR = 4
 .const SONG_OVER  = 5
-.const SONG_BOSS  = 6
 

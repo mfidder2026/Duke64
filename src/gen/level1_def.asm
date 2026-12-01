@@ -1,0 +1,27 @@
+// level 1, made by tools/pclevel.py from pc-original/WORLDAL1.DN1 - do not edit
+.const FX_NONE      = 0
+.const FX_FOOTBALL  = 1
+.const FX_SODA      = 2
+.const FX_FLOPPY    = 3
+.const FX_JOYSTICK  = 4
+.const FX_PHASE     = 5
+.const FX_TURKEY    = 6
+.const FX_MOLECULE  = 7
+.const FX_KEYR      = 8
+.const FX_LETD      = 9
+.const FX_LETU      = 10
+.const FX_LETK      = 11
+.const FX_LETE      = 12
+.const FX_BALLOON   = 13
+.const FX_EXIT      = 14
+.const FX_HURT      = 15
+.const FX_LOCKR     = 16
+.const FX_DOORR     = 17
+.const FX_CAMERA    = 18
+.const LV_NT     = 198       // tiles
+.const LV_ROWS   = 69       // stored map rows
+.const LV_SLOT0  = 229      // first moving character
+.const LV_NSLOT  = 27       // moving characters
+.const LV_NEN    = 48       // enemies
+.const LV_SPX    = 891     // Duke's start, tile 55,4
+.const LV_SPY    = 60
