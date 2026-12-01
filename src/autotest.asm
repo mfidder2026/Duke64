@@ -12,6 +12,12 @@
         .byte 60,$ff, 10,$fe, 40,$ff, 120,$f7, 255,$ff
     } else .if (PAT == 7) {         // level 1, :TX=81 :TY=38: walk right into the exit
         .byte 60,$ff, 60,$f7, 255,$ff
+    } else .if (PAT == 8) {         // level 1, :TX=27 :TY=50: onto the bridge, off, on again: it drops
+        .byte 30,$ff, 20,$f7, 30,$fb, 40,$f7, 255,$ff
+    } else .if (PAT == 9) {         // level 1, :TX=97 :TY=49: up on the lift, then let go
+        .byte 30,$ff, 60,$fe, 120,$ff, 255,$ff
+    } else .if (PAT == 10) {        // stand and fire to the right (a dynamite box: :TX=66 :TY=35)
+        .byte 30,$ff, 20,$ef, 255,$ff
     } else {                        // 5 and others: stand still
         .byte 255,$ff
     }
@@ -32,9 +38,11 @@
         sta rsYH
     }
 }
-// :GIVE=1  the red key
+// :GIVE=n  1 red, 2 green, 4 blue, 8 magenta key, 16 the access card
 .macro AutoGive() {
     .var g = cmdLineVars.containsKey("GIVE") ? cmdLineVars.get("GIVE").asNumber() : 0
-    lda #g & 1
+    lda #g & 15
     sta keys
+    lda #[g >> 4] & 1
+    sta cardOn
 }

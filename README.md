@@ -17,19 +17,22 @@ progress of the port is in [DUKE.md](DUKE.md).
 | Duke | the PC sprites (`MAN0`-`MAN3`), converted by `tools/duke_c64.py`: colours and shape as close as a multicolor sprite allows |
 | Scroll engine, physics, HUD, sound | working, at 50 frames per second |
 | Level 1 (`WORLDAL1.DN1`, 128 x 90 tiles) | playable: the PC map and tiles (`tools/pclevel.py`), boxes and items, the red key, lock and doors, cameras, spikes, the exit |
-| Enemies of level 1 | small and wheeled robots, wall crawlers, bouncing bombs, from the PC graphics (`tools/enemies_c64.py`); the jumping robot, flamethrowers, lift and falling bridge are not in yet |
-| Levels 2-12, music | not yet; the music is the engine's own |
+| Enemies | small and wheeled robots (with shots), wall crawlers, bouncing and spiky bombs, floating robots, rabbits, fire monsters, flame wheels, from the PC graphics (`tools/enemies_c64.py`); not yet: the jumping robot, helicopter, snake, Dr. Proton |
+| Machinery | collapsing bridge, lifts, flamethrowers, dynamite boxes, rockets, keys/locks/doors in four colours, access card and force fields, teleporters, conveyor belts, jump boots (`src/props.asm`, `src/actors.asm`) |
+| Episode 1 | all 12 PC maps load from the disk, in the PC's order with the hallway and the texts between them; levels 1-6 and 11 can be finished (`tools/levelcheck.py`), 7-10 not yet (grappling hooks, Dr. Proton and more are missing; see DUKE.md) |
+| Music | the engine's own (the PC has only sound effects) |
 
 The scroll engine comes from an earlier original game in this repository; its levels, bosses and
 items have been removed.
 
 ## Playing
 
-Load `build/duke.prg` in VICE or on a C64.
+Start `build/duke.d64` in VICE (autostart) or `LOAD"*",8,1` on a C64. The game loads each level
+and the title picture from the disk, so the program alone is not enough.
 
 | Input | What Duke does |
 |-------|----------------|
-| joystick port 2, or the cursor keys | run left/right, up jumps (and uses a lock) |
+| joystick port 2, or the cursor keys | run left/right, up jumps (on a lift: rides it up; at a lock: uses the key) |
 | fire, or SPACE | shoot |
 | CTRL | jump, as on the PC |
 
@@ -42,6 +45,8 @@ The tools and paths are in [AGENTS.md](AGENTS.md). From this folder:
 ```bash
 S="$HOME/Development/Duke64/.opencode/skills/c64-kickassembler"
 "$S/build.sh" src/duke.asm          # syntax check + assemble -> build/duke.prg, build/duke.vs
+python3 tools/pclevel.py            # the PC levels -> build/levels/l1.prg ... lc.prg
+python3 tools/mkdisk.py             # the disk: build/duke.d64 (DUKE, TITLE, L1 ... LC)
 python3 tools/flowtest.py           # play the whole game flow in VICE and check every step
 ```
 
@@ -69,16 +74,17 @@ Test defines (`-define NAME` or `:NAME=value` for Kick Assembler):
 
 | Range | What |
 |-------|------|
-| `$0400-$07ff` | map rows |
+| `$0400-$07ff` | the level's moving characters (`LVANIM`) |
 | `$080d-$3fff` | code |
-| `$4000-$5fff` | VIC bank 1, loaded with the program: the level's charset, two screens, Duke (16 frames + 16 jeans), enemies; `$5f00-$5fff` map rows |
-| `$6000-$7fff` | VIC bank 1, built while running: map rows, HUD font and sprites, text font (map rows while playing). The title picture's bitmap is unpacked here too, so `levelLoad` and `fontInit` rebuild it. |
-| `$8000-$cfff` | more code, the level's tile tables, text screens, music |
+| `$4000-$5fff` | VIC bank 1: the level's charset (from its file), two screens, Duke (16 frames + 16 jeans), enemies, at `$5f00` the bullet and explosion |
+| `$6000-$7fff` | VIC bank 1, built while running: the level file loads here; then map rows, HUD font and sprites, text font (map rows while playing). The title picture's bitmap is unpacked here too, so `levelLoad` and `fontInit` rebuild it. |
+| `$8000-$cfff` | more code, the level order and texts, text screens, music |
 | `$d000-$dfff` | RAM under the I/O: the level's packed map, read with `$01 = $34` |
-| `$e000-$fff9` | RAM under the KERNAL (switched off): the packed title picture, then map rows. Title and map are loaded at `$6000` and moved up by `hiCopy` at the start. |
+| `$e000-$fff9` | RAM under the KERNAL (switched off): the packed title picture at the start; while playing the level's tables (`LVTAB`) and map rows. After a game the title is loaded back from the disk. |
 
 The map is 128 x 90 tiles of one byte, in rows of 128 bytes wherever there is room (`mapLo`/`mapHi`
-per row); empty rows share one. Pictures and the map are packed with `tools/lzpack.py`.
+per row); empty rows and rows that never change share one. `src/disk.asm` loads a level file
+(`tools/pclevel.py`) with the KERNAL and unpacks its blocks (LZ, `tools/lzpack.py`).
 
 **Scrolling.** The playfield is 38 x 21 characters of multicolor tiles (2 x 2 characters each),
 scrolled smoothly with `$d016`/`$d011` in all directions. When the camera crosses a character,
@@ -86,7 +92,7 @@ an unrolled routine copies the shown screen buffer, shifted one character, into 
 the new edge column or row is drawn from the map, and the buffers swap at the frame IRQ. The
 colour RAM (one colour per character code) is rebuilt in the next frame, ahead of the raster
 beam; in that frame the camera holds at the edge of a character. The camera moves at most 7
-pixels per frame. Measured in level 1 (`PROFILE`): at most 269 of the 312 raster lines per
+pixels per frame. Measured in level 1 (`PROFILE`): at most about 305 of the 312 raster lines per
 frame, when Duke falls diagonally and the camera steps a character both ways at once.
 
 **Input.** The KERNAL is off. Keys come from a scan of the keyboard matrix (columns driven on
@@ -112,11 +118,15 @@ reuses all 8 sprites for the HUD: 2 lines of 24 characters.
 | `src/actors.asm` | bullets, enemies, pickups, locks and doors, damage, HUD |
 | `src/levels.asm` | the level table; `src/gen/level1*.asm` are made by `tools/pclevel.py` |
 | `src/level.asm` | unpacking a level (LZ), the map rows, changing tiles, moving characters |
+| `src/props.asm` | the collapsing bridge, lifts, flamethrowers, dynamite |
+| `src/disk.asm` | loading a level (and the title) from the disk |
 | `src/screens.asm` | the order of the game and all text screens, title picture, key input |
 | `src/talk.asm` | the PC's red box (text mode and bitmap), the speeches with the faces |
 | `src/sound.asm` | music player, sound effects, the tunes |
 | `src/sprites.asm` | sprites (Duke: `tools/duke_c64.py`, enemies: `tools/enemies_c64.py`) |
 | `tools/pclevel.py` | a PC level to the engine: tiles to characters, map, items, enemies |
+| `tools/levelcheck.py` | can Duke reach the exit? (the jump physics of `player.asm` on the map) |
+| `tools/mkdisk.py`, `tools/enemies_c64.py` | the disk image; the enemy sprites |
 | `tools/flowtest.py`, `tools/keytest.py` | the game-flow test and the keyboard test in VICE |
 | `tools/dn1.py`, `tools/worldal.py`, `tools/dn1_tekst.py`, `tools/lzexe_unpack.py` | reading the PC files: screens, level maps and tiles, texts, the packed EXE |
 | `tools/kla_pack.py`, `tools/lzpack.py` | pack a Koala picture (title, faces); the LZ packer |

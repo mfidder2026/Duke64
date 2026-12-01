@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """pclevel.py - zet een pc-level (WORLDALn.DN1) om naar de C64-motor.
 
-    python3 tools/pclevel.py 1        # pc-original/WORLDAL1.DN1 -> src/gen/level1.asm
-                                      #   + build/level1_c64.png (C64-weergave) en build/level1_pc.png
+    python3 tools/pclevel.py          # alle levels: pc-original/WORLDALn.DN1 -> build/levels/ln.prg
+    python3 tools/pclevel.py 1 a      # alleen level 1 en A
+                                      # + build/leveln_c64.png (C64-weergave) en build/leveln_pc.png
+                                      # + src/gen/fx.asm (FX-codes en de indeling van een levelbestand)
 
 Wat er gebeurt:
 * De kaart is 128 x 90 cellen van 16 x 16 pixels, elke cel een 16-bits waarde V (zie worldal.py).
-  V < 0x3000 is een tegel (V >> 5 in BACK0..3/SOLID0..3, V >= 0x1800 is vast), V >= 0x3000 een
+  V < 0x3000 is een tegel (V >> 5 in BACK0..3/SOLID0..3, V > 0x1800 is vast: 0x1800 zelf is
+  een muur waar Duke doorheen kan, de geheime gangen van level 1 en 3), V >= 0x3000 een
   acteur. Onder een acteur komt de linkerbuur (re-Duke, src/engine/world.js, met uitzonderingen).
 * Acteurs worden tegels (dozen, voorwerpen, sleutel, slot, deur, punten, camera's, de uitgang),
   vijanden (de robots) of verdwijnen (het startpunt wordt de beginplek van Duke).
@@ -33,6 +36,15 @@ import worldal  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PC = os.path.join(ROOT, "pc-original")
 W, H = 128, 90
+NAMES = "0123456789abc"         # WORLDAL1..9, A, B, C
+# the level file (src/level.asm, levelFile): a header, then four LZ streams
+LVLOAD, LVMAX, HEADSIZE = 0x6000, 0x2000, 32
+TB = {"COL": 0x000, "TL": 0x100, "TR": 0x200, "BL": 0x300, "BR": 0x400, "KIND": 0x500, "FX": 0x600,
+      "SHOT": 0x700, "AFTER": 0x800, "ROWIX": 0x900, "EN": 0x960, "LIFTX": 0xAC0, "LIFTY": 0xAD0,
+      "FLAME": 0xAE0}
+TABSIZE = 0xB70
+MAXSLOT, MAXEN, MAXLIFT, NROWSLOTS = 31, 69, 16, 96
+FROZEN = set()                  # levels whose moving tiles stand still (too many characters)
 
 # C64 colours (VICE "pepto" palette) and the EGA colour each pc colour becomes
 C64 = [(0, 0, 0), (255, 255, 255), (104, 55, 43), (112, 164, 178), (111, 61, 134), (88, 141, 67),
@@ -78,6 +90,11 @@ def load_tiles():
 TILES = load_tiles()
 
 
+def solid(v):
+    """a map value Duke cannot pass: the SOLID tiles, but not 0x1800 (secret passages)"""
+    return 0x1800 < v < 0x3000
+
+
 def tile_px(v):
     """16x16 EGA pixels of map value v (< 0x3000); 0/0x20 = black"""
     if v in (0, 0x20):
@@ -97,8 +114,11 @@ K_AIR, K_SOLID = 0, 1
 # FX_ codes, written to src/gen/levelN_def.asm for src/actors.asm. 1 to FX_BALLOON are pickups:
 # the tile becomes its "after" tile. Points are in actors.asm (fxPts).
 FX = OrderedDict((n, i) for i, n in enumerate((
-    "none", "football", "soda", "floppy", "joystick", "phase", "turkey", "molecule", "keyR",
-    "letD", "letU", "letK", "letE", "balloon", "exit", "hurt", "lockR", "doorR", "camera")))
+    "none", "football", "soda", "floppy", "joystick", "phase", "turkey", "molecule",
+    "keyR", "keyG", "keyB", "keyM", "letD", "letU", "letK", "letE", "balloon",
+    "card", "boots", "hook", "ammo",
+    "exit", "hurt", "lockR", "lockG", "lockB", "lockM", "doorR", "doorG", "doorB", "doorM",
+    "camera", "bridge", "lift", "dyna", "slot", "ffield", "tele", "beltL", "beltR", "rocket")))
 
 # pickups: (graphic, fx); a box turns into its pickup when shot
 ITEM = {
@@ -111,6 +131,13 @@ ITEM = {
     "turkey": (("OBJECT0", 44), "turkey"),
     "molecule": (("OBJECT1", 24), "molecule"),
     "keyR": (("OBJECT2", 24), "keyR"),
+    "keyG": (("OBJECT2", 25), "keyG"),
+    "keyB": (("OBJECT2", 26), "keyB"),
+    "keyM": (("OBJECT2", 27), "keyM"),
+    "card": (("OBJECT1", 14), "card"),
+    "boots": (("OBJECT0", 10), "boots"),
+    "hook": (("OBJECT0", 18), "hook"),
+    "ammo": (("OBJECT0", 43), "ammo"),
     "D": (("OBJECT2", 18), "letD"),
     "U": (("OBJECT2", 19), "letU"),
     "K": (("OBJECT2", 20), "letK"),
@@ -121,13 +148,17 @@ BOX = {0x3000: (GREY, None), 0x3012: (GREY, "dynamite"), 0x3029: (GREY, "molecul
        0x3015: (RED, "soda"), 0x3018: (RED, "turkey"),
        0x301D: (BLUE, "football"), 0x301E: (BLUE, "joystick"), 0x301F: (BLUE, "floppy"),
        0x302D: (BLUE, "flag"), 0x302E: (BLUE, "radio"),
-       0x3037: (GREY, "D"), 0x3038: (GREY, "U"), 0x3039: (GREY, "K"), 0x303A: (GREY, "E")}
+       0x3037: (GREY, "D"), 0x3038: (GREY, "U"), 0x3039: (GREY, "K"), 0x303A: (GREY, "E"),
+       0x3006: (GREY, "boots"), 0x3008: (GREY, "hook"), 0x300F: (GREY, "ammo"), 0x3033: (GREY, "card"),
+       0x3020: (GREY, None)}
 LOOSE = {0x3050: "football", 0x3051: "turkey", 0x3052: "soda", 0x3053: "floppy", 0x3054: "joystick",
-         0x3055: "flag", 0x3056: "radio", 0x3044: "keyR"}
+         0x3055: "flag", 0x3056: "radio", 0x3044: "keyR", 0x3045: "keyG", 0x3046: "keyB", 0x3047: "keyM"}
 # enemies: the E_ types of src/actors.asm; the others are not in the engine yet and are left out
-ENEMY = {0x3010: 1, 0x300D: 2, 0x3016: 3, 0x3017: 4, 0x3031: 5}
+ENEMY = {0x3010: 1, 0x300D: 2, 0x3016: 3, 0x3017: 4, 0x3031: 5,
+         0x300B: 7, 0x3057: 8, 0x303B: 9, 0x303C: 10, 0x300E: 11}
+ENEMY_DY = {7: -1, 9: -1, 10: -1, 11: -1}     # two rows high: the sprite starts a row up
 LEFT_OUT = {0x300C: "springrobot (2 x 3 tegels: te groot voor een sprite)",
-            0x3009: "vlammenwerper", 0x300A: "vlammenwerper", 0x3001: "lift (vaste tegel)",
+            0x3001: "lift",
             0x3019: "instortende brug (vaste planken)", 0x302A: "ACME-bord (staat stil)",
             0x3025: "bruine punten (onschadelijk)"}
 
@@ -163,6 +194,10 @@ class Level:
         self.tiles = OrderedDict()      # key -> dict(px, kind, fx, pts, shot, after, anim)
         self.cells = [[None] * W for _ in range(H)]
         self.enemies = []
+        self.lifts = []         # (x, y): where each lift rests
+        self.teles = []         # (x, y, code): the cell Duke stands in to teleport
+        self.rockets = []       # (x, y): a rocket's lowest cell
+        self.flames = []        # (x, y, direction, 3 background tiles, 3 flame tiles)
         self.spawn = None
         self.left_out = Counter()
         self.letters = 0
@@ -181,7 +216,7 @@ class Level:
             v = 0
         if 0x20 < v < 0x5E0:                       # animated: four tiles in a row
             return self.tile(("anim", v), anim=[tile_px(v + 0x20 * k) for k in range(4)])
-        return self.tile(("map", v), tile_px(v), K_SOLID if v >= 0x1800 else K_AIR)
+        return self.tile(("map", v), tile_px(v), K_SOLID if solid(v) else K_AIR)
 
     def under(self, v):
         """the pixels an actor is drawn over"""
@@ -204,13 +239,15 @@ class Level:
                     res[y][x] = b if b < 0x3000 else 0
         self.res = res
         # boxes and loose items fall onto what is under them, as on the pc right at the start
+        # (re-Duke: boxes fall; level 1 has loose items 7 to 11 tiles over the floor, out of
+        # any jump's reach, so they must fall too)
         m = [row[:] for row in m]
         for y in range(H - 2, -1, -1):
             for x in range(W):
                 v = m[y][x]
-                if v in BOX or v in LOOSE:
+                if v in BOX or v in LOOSE or v == 0x3057:
                     yy = y
-                    while yy + 1 < H and res[yy + 1][x] < 0x1800 and m[yy + 1][x] < 0x3000:
+                    while yy + 1 < H and not solid(res[yy + 1][x]) and m[yy + 1][x] < 0x3000:
                         yy += 1
                     if yy != y:
                         m[y][x], m[yy][x] = 0, v
@@ -239,8 +276,9 @@ class Level:
                 elif v in BOX:
                     g, what = BOX[v]
                     inner = None
-                    if what == "dynamite":
-                        self.left_out["dynamietdoos (wordt een lege doos)"] += 1
+                    if what == "dynamite":           # shot: the fuse burns, then it blows up
+                        inner = self.tile(("dyna", bgv), over(self.under(bgv), "ANIM2", 16), fx="dyna",
+                                          after=self.plain(bgv))
                     elif what:
                         inner = self.item(what, bgv, x, y)
                     k = self.tile(("box", g, what, bgv), over(self.under(bgv), *g),
@@ -257,12 +295,70 @@ class Level:
                     at(x, y, self.tile(("spikeU", bgv), over(self.under(bgv), "OBJECT2", 48), fx="hurt"))
                 elif v == 0x3059:
                     at(x, y, self.tile(("spikeD", bgv), over(self.under(bgv), "OBJECT2", 49), fx="hurt"))
-                elif v == 0x3048:                   # red lock: up with the red key opens the doors
-                    at(x, y, self.tile(("lockR", bgv), over(self.under(bgv), "OBJECT2", 37), fx="lockR",
+                elif 0x3048 <= v <= 0x304B:         # lock: up with its key opens its doors
+                    c = "RGBM"[v - 0x3048]
+                    at(x, y, self.tile(("lock" + c, bgv), over(self.under(bgv), "OBJECT2", 37 + v - 0x3048),
+                                       fx="lock" + c,
                                        after=self.tile(("lockOff", bgv), over(self.under(bgv), "OBJECT2", 36))))
-                elif v == 0x304C:                   # red door: solid until the lock is used
-                    at(x, y, self.tile(("doorR", m[y][x - 1]), over(self.under(0), "OBJECT2", 28), K_SOLID,
-                                       fx="doorR", after=self.plain(res[y][x - 1] if res[y][x - 1] < 0x1800 else 0)))
+                elif 0x304C <= v <= 0x304F:         # door: solid until its lock is used
+                    c = "RGBM"[v - 0x304C]
+                    after = res[y][x - 1] if not solid(res[y][x - 1]) else 0
+                    at(x, y, self.tile(("door" + c, after), over(self.under(0), "OBJECT2", 28), K_SOLID,
+                                       fx="door" + c, after=self.plain(after)))
+                elif v == 0x3034:                   # card slot: up with the access card
+                    at(x, y, self.tile(("slot", bgv), over(self.under(bgv), "OBJECT2", 5), fx="slot",
+                                       after=self.tile(("slotOn", bgv), over(self.under(bgv), "OBJECT2", 13))))
+                elif v == 0x3021:                   # force field, standing: solid until the slot is used
+                    at(x, y, self.tile(("ffield", bgv), over(self.under(bgv), "OBJECT1", 15), K_SOLID,
+                                       fx="ffield", after=self.plain(bgv)))
+                elif v == 0x301A:                   # force field, lying: hurts (off only with the reactor)
+                    at(x, y, self.tile(("hfield", bgv), over(self.under(bgv), "OBJECT1", 0), fx="hurt"))
+                elif v == 0x302C:                   # pop-up spike: hurts
+                    at(x, y, self.tile(("popup", bgv), over(self.under(bgv), "OBJECT1", 46), fx="hurt"))
+                elif v in (0x302F, 0x3030):         # teleporter: 3 x 3 from the cell up and right
+                    for k in range(9):
+                        cx, cy = x + k % 3, y - 2 + k // 3
+                        b = res[cy][cx]
+                        at(cx, cy, self.tile(("tele", k, b), over(self.under(b), "ANIM4", 20 + k),
+                                             self.tiles[self.plain(b)]["kind"],
+                                             fx="tele" if k in (4, 7) else "none"))
+                    self.teles.append((x + 1, y, v))
+                elif v in (0x3002, 0x3004):         # conveyor belt: from here to its end marker
+                    d = "beltL" if v == 0x3002 else "beltR"
+                    xx = x
+                    while xx < W and (xx == x or m[y][xx] not in (0x3003, 0x3005)) and \
+                            (xx == x or solid(res[y][xx]) or m[y][xx] >= 0x3000):
+                        g = res[y][xx] if xx != x else 0x1C00
+                        px = over(tile_px(0x1C00), "SOLID0", 28) if xx == x else tile_px(g)
+                        at(xx, y, self.tile(("belt", d, g, xx == x), px, K_SOLID, fx=d))
+                        xx += 1
+                    if xx < W and m[y][xx] in (0x3003, 0x3005):
+                        at(xx, y, self.tile(("belt", d, "end"), over(tile_px(0x1C00), "SOLID0", 34), K_SOLID, fx=d))
+                elif v in (0x3003, 0x3005):
+                    pass                            # a belt's end: done with its start
+                elif v in (0x301B, 0x301C):         # fan: shoot it, 1000 (its wind is not in yet)
+                    for dy in (-1, 0):
+                        b = res[y + dy][x]
+                        at(x, y + dy, self.tile(("fan", dy, b), over(self.under(b), "ANIM3", 13 + dy), fx="camera",
+                                                shot=self.plain(b)))
+                    self.left_out["ventilator (staat stil, blaast niet)"] += 1
+                elif v in (0x3026, 0x3027):         # rock halves: decoration, solid as the map says
+                    at(x, y, self.tile(("rock", v, bgv), over(self.under(bgv), "ANIM4", 12 + v - 0x3026),
+                                       self.tiles[self.plain(bgv)]["kind"]))
+                elif v == 0x3040:                   # the hallway's message board
+                    at(x, y, self.tile(("board", bgv), over(self.under(bgv), "OBJECT2", 23)))
+                elif v == 0x3007:                   # rocket: shot, it opens the cell under it and
+                    for dy, g in ((-2, 11), (-1, 12), (0, 13)):   # one above when it flies off
+                        b = res[y + dy][x]
+                        at(x, y + dy, self.tile(("rocket", g, b), over(self.under(b), "OBJECT0", g), fx="rocket",
+                                                shot=self.plain(b)))
+                    for dx, g in ((-1, 14), (1, 15)):
+                        b = res[y][x + dx]
+                        at(x + dx, y, self.tile(("fin", g, b), over(self.under(b), "OBJECT0", g),
+                                                after=self.plain(b)))
+                    self.rockets.append((x, y))
+                elif v in (0x3014, 0x3028, 0x303D, 0x3035, 0x3036, 0x3041):
+                    pass                            # water, windows, robohand slot, girder, Proton's screen
                 elif v == 0x3011:                   # the exit: 2 x 2 from (x, y-1)
                     for k, (dx, dy) in enumerate(((0, -1), (1, -1), (0, 0), (1, 0))):
                         b = res[y + dy][x + dx]
@@ -282,11 +378,23 @@ class Level:
                         at(x + dx, y, self.tile(("acme", dx, b), over(self.under(b), "OBJECT1", 33 + dx)))
                 elif v == 0x3019:                   # bridge: planks to the right over the gap
                     xx = x
-                    while xx < W and (xx == x or res[y][xx] < 0x1800):
+                    while xx < W and (xx == x or not solid(res[y][xx])):
                         pv = (0x21A0, 0x21C0)[(xx - x) & 1]
-                        at(xx, y, self.plain(pv))
+                        at(xx, y, self.tile(("bridge", pv), tile_px(pv), K_SOLID, fx="bridge"))
                         xx += 1
-                    self.left_out[LEFT_OUT[v]] += 1
+                elif v == 0x3001:                   # lift: Duke stands on it and holds up
+                    at(x, y, self.tile(("lift",), over(tile_px(0x1AE0), "OBJECT0", 5), K_SOLID, fx="lift"))
+                    self.plain(0x1AE0)              # the shaft it leaves behind
+                    self.lifts.append((x, y))
+                elif v in (0x3009, 0x300A):         # flamethrower: three cells right or left
+                    d = 1 if v == 0x3009 else -1
+                    cells = [(x + d * k, y) for k in range(3)]
+                    bgs = [self.plain(res[cy][cx]) for cx, cy in cells]
+                    fl = []
+                    for k in range(3):
+                        g = (25 if k < 2 else 27) if d > 0 else (30 if k < 2 else 32)
+                        fl.append(self.tile(("flame", g), over(tile_px(0), "OBJECT0", g), fx="hurt"))
+                    self.flames.append((x, y, d, bgs, fl))
                 elif v == 0x3025:                   # brown spikes: harmless (re-Duke)
                     at(x, y, self.tile(("brown", bgv), over(self.under(bgv), "ANIM4", 11)))
                 elif v in (0x303E, 0x303F):
@@ -311,9 +419,24 @@ class Level:
         quad = {}           # tile key -> 4 chars (static) or 4 slot numbers (anim)
         slots = []          # anim: per slot four frames (chars)
         keep = set()        # the characters of actors: never merged (items stay recognisable)
+        # moving tiles: those used only once stand still; with too many moving characters the
+        # least used stand still too
+        least = sorted((use[k], k) for k in keys if self.tiles[k]["anim"])
+        def nslots(ks):
+            sl = set()
+            for k in ks:
+                fr = [split(px) for px in self.tiles[k]["anim"]]
+                for i in range(4):
+                    f = tuple(fr[j][i] for j in range(4))
+                    if any(c != f[0] for c in f):
+                        sl.add(f)
+            return len(sl)
+        moving = [k for u, k in least if u >= 2 and self.n not in FROZEN]
+        while moving and nslots(moving) > MAXSLOT:
+            moving.pop(0)
         for k in keys:
             t = self.tiles[k]
-            if t["anim"] and use[k] < 2:            # moving, but only once in the level: still
+            if t["anim"] and k not in moving:
                 t["px"], t["anim"] = t["anim"][0], None
             if t["anim"]:
                 frames = [split(px) for px in t["anim"]]
@@ -352,93 +475,179 @@ class Level:
             self.tilechars[k] = [code[merged[c]] if kind == "c" else slot0 + c for kind, c in quad[k]]
         self.merged = merged
         self.nchars_before = len(chars) + len(slots)
-        # tile numbers: 0 = the empty tile
+        # tile numbers: 0 = the empty tile. Tiles that came out alike (same characters and
+        # properties, after the merging) share a number.
         e = ("map", 0)
-        self.order = [e] + [k for k in keys if k != e]
-        self.num = {k: i for i, k in enumerate(self.order)}
+        rep = {}
+
+        def sig(k):
+            t = self.tiles[k]
+            return (tuple(self.tilechars[k]), t["kind"], t["fx"], bool(t["anim"]),
+                    rep.get(t["shot"]) if t["shot"] else None, rep.get(t["after"]) if t["after"] else None)
+        first = {}
+        plain = [k for k in keys if not self.tiles[k]["shot"] and not self.tiles[k]["after"]]
+        for group in ([e] + [k for k in plain if k != e], [k for k in keys if k not in plain]):
+            for k in group:
+                g = sig(k)
+                rep[k] = first.setdefault(g, k)
+        reps = [e] + [k for k in keys if k != e and rep[k] == k]
+        # still more than 256: plain tiles (no effect) that look most alike merge, the least
+        # used first, only with a tile of the same kind (solid or air)
+        if len(reps) > 256:
+            plain_r = [k for k in reps[1:] if not self.tiles[k]["fx"] and not self.tiles[k]["anim"]
+                       and not self.tiles[k]["shot"] and not self.tiles[k]["after"]]
+            img = {k: np.concatenate([lab(self.charset[c]) for c in self.tilechars[k]]) for k in plain_r}
+            usage = Counter(rep[k] for row in self.cells for k in row)
+            gone = set()
+            while len(reps) - len(gone) > 256:
+                best = None
+                for a in plain_r:
+                    if a in gone:
+                        continue
+                    for b in plain_r:
+                        if b is a or b in gone or self.tiles[a]["kind"] != self.tiles[b]["kind"]:
+                            continue
+                        c = (usage[a] + 1) * np.sqrt(((img[a] - img[b]) ** 2).sum(axis=1)).sum()
+                        if best is None or c < best[0]:
+                            best = (c, a, b)
+                _, a, b = best
+                gone.add(a)
+                usage[b] += usage[a]
+                for k in keys:
+                    if rep[k] == a:
+                        rep[k] = b
+            reps = [k for k in reps if k not in gone]
+            self.merged_tiles = len(gone)
+        self.order = reps
+        index = {k: i for i, k in enumerate(self.order)}
+        self.num = {k: index[rep[k]] for k in keys}
         assert len(self.order) <= 256, len(self.order)
 
     # -----------------------------------------------------------------------------------------
+    def dynamic_rows(self):
+        """rows where a tile can change while playing: they get a row of their own"""
+        dyn = set()
+        for y in range(H):
+            for x in range(W):
+                t = self.tiles[self.cells[y][x]]
+                if t["fx"] or t["shot"] or t["after"]:
+                    dyn.add(y)
+        for x, y, d, bgs, fl in self.flames:
+            dyn.add(y)
+        for x, y in self.rockets:                       # the holes it punches: under it, above it
+            dyn.update(range(max(0, y - 11), min(H, y + 2)))
+        for x, y in self.lifts:                         # its way up, to the first solid tile
+            yy = y
+            while yy >= 0 and (yy == y or self.tiles[self.cells[yy][x]]["kind"] != K_SOLID):
+                dyn.add(yy)
+                yy -= 1
+        return dyn
+
     def rows(self):
-        """stored rows and, per map row, its stored index or 255 (the shared empty row)"""
-        stored, index = [], []
+        """stored rows and, per map row, its stored index or 255 (the shared empty row). Rows in
+        which nothing changes share a stored row with an equal one."""
+        stored, index, seen = [], [], {}
+        dyn = self.dynamic_rows()
         for y in range(H):
             r = bytes(self.num[k] for k in self.cells[y])
-            if not any(r):
+            if not any(r) and y not in dyn:
                 index.append(255)
+            elif y not in dyn and r in seen:
+                index.append(seen[r])
             else:
                 index.append(len(stored))
+                if y not in dyn:
+                    seen[r] = len(stored)
                 stored.append(r)
         return stored, index
 
-    def write(self, asm, png_c64, png_pc):
-        n = self.n
+    def binary(self):
+        """the level file (tools/mkdisk.py puts it on the disk; src/level.asm reads it at LVLOAD)"""
         stored, index = self.rows()
-        packed = lzpack.pack(b"".join(stored))
         T = [self.tiles[k] for k in self.order]
         nt = len(T)
-        sx, sy = self.spawn
-        d = []
-        d.append("// level %d, made by tools/pclevel.py from pc-original/WORLDAL%d.DN1 - do not edit" % (n, n))
-        for name, i in FX.items():
-            d.append(".const FX_%-9s = %d" % (name.upper(), i))
-        d.append(".const LV_NT     = %d       // tiles" % nt)
-        d.append(".const LV_ROWS   = %d       // stored map rows" % len(stored))
-        d.append(".const LV_SLOT0  = %d      // first moving character" % self.slot0)
-        d.append(".const LV_NSLOT  = %d       // moving characters" % len(self.slots))
-        d.append(".const LV_NEN    = %d       // enemies" % len(self.enemies))
-        # Duke (10 x 20) with his feet on the start cell, his middle at x = col*16+16 (re-Duke)
-        d.append(".const LV_SPX    = %d     // Duke's start, tile %d,%d" % (sx * 16 + 11, sx, sy))
-        d.append(".const LV_SPY    = %d" % ((sy + 1) * 16 - 20))
-        open(asm.replace(".asm", "_def.asm"), "w").write("\n".join(d) + "\n")
-        o = []
-        o.append("// level %d, made by tools/pclevel.py from pc-original/WORLDAL%d.DN1 - do not edit" % (n, n))
-        o.append("// %d tiles, %d characters (%d before merging, %d moving), %d stored rows, map %d bytes packed"
-                 % (nt, len(self.charset), self.nchars_before, len(self.slots), len(stored), len(packed)))
-        o.append(".macro LvCharset() {")
-        for c in self.charset:
-            o.append("        .byte " + ", ".join("$%02x" % b for b in c[0]))
-        o.append("}")
-        o.append(".macro LvMapZ() {    // the stored rows (128 tiles each), packed by tools/lzpack.py")
-        o += byte_lines(packed)
-        o.append("}")
-        o.append("lvCol:  // colour RAM per character (8 + colour: multicolor)")
+        en = sorted(self.enemies, key=lambda e: e[1])  # by x: the engine looks at a window of them
+        if len(en) > MAXEN:                             # too many: keep an even spread
+            keep = {round(i * len(en) / MAXEN) for i in range(MAXEN)}
+            self.left_out["vijanden boven de %d (gelijk verdeeld weggelaten)" % MAXEN] += len(en) - len(keep)
+            en = [e for i, e in enumerate(en) if i in keep]
+        rows = {y for y in range(H) for x in range(W) if self.tiles[self.cells[y][x]]["fx"] == FX["bridge"]}
+        problems = []
+        if len(rows) > 1:
+            problems.append("meer dan één brugrij")
+        if len(stored) + 1 > NROWSLOTS:
+            problems.append("%d rijen, er zijn %d plekken" % (len(stored) + 1, NROWSLOTS))
+        if len(self.slots) > MAXSLOT:
+            problems.append("%d bewegende tekens, hoogstens %d" % (len(self.slots), MAXSLOT))
+
+        if len(self.lifts) > MAXLIFT or len(self.flames) > MAXLIFT:
+            problems.append("te veel liften of vlammenwerpers")
+        tab = bytearray(TABSIZE)
         cols = [c[1] for c in self.charset] + [8] * (256 - len(self.charset))
-        o += byte_lines(cols)
+        tab[TB["COL"]:TB["COL"] + 256] = bytes(cols)
         for name, idx in (("TL", 0), ("TR", 1), ("BL", 2), ("BR", 3)):
-            o.append("lv%s:   // the character of each tile's %s" % (name, ("top left", "top right",
-                                                                         "bottom left", "bottom right")[idx]))
-            o += byte_lines([self.tilechars[k][idx] for k in self.order])
-        o.append("lvKind: // 0 air, 1 solid")
-        o += byte_lines([t["kind"] for t in T])
-        o.append("lvFx:   // what touching it does (FX_)")
-        o += byte_lines([t["fx"] for t in T])
-        o.append("lvShot: // the tile it becomes when shot, 255 = not shootable")
-        o += byte_lines([self.num[t["shot"]] if t["shot"] else 255 for t in T])
-        o.append("lvAfter: // the tile it becomes when picked up or opened")
-        o += byte_lines([self.num[t["after"]] if t["after"] else 0 for t in T])
-        o.append("lvAnim: // the moving characters, frame by frame: per frame 8 bytes of each")
-        for f in range(4):
-            o += byte_lines([b for sl in self.slots for b in sl[f][0]])
-        o.append("lvRowIx: // per map row: its stored row, 255 = an empty row")
-        o += byte_lines(index)
-        en = list(self.enemies)
-        assert len(en) <= 51, "lvEn is read with Y: at most 51 enemies"
-        o.append("lvEn:   // enemies: count, then type, x lo, x hi, y lo, y hi (their pc cell)")
-        o.append("        .byte %d" % len(en))
-        for t, x, y, v in en:
-            px, py = x * 16, y * 16
-            o.append("        .byte %d, <%d, >%d, <%d, >%d   // %04x at %d,%d" % (t, px, px, py, py, v, x, y))
-        open(asm, "w").write("\n".join(o) + "\n")
+            tab[TB[name]:TB[name] + nt] = bytes(self.tilechars[k][idx] for k in self.order)
+        tab[TB["KIND"]:TB["KIND"] + nt] = bytes(t["kind"] for t in T)
+        tab[TB["FX"]:TB["FX"] + nt] = bytes(t["fx"] for t in T)
+        tab[TB["SHOT"]:TB["SHOT"] + nt] = bytes(self.num[t["shot"]] if t["shot"] else 255 for t in T)
+        tab[TB["AFTER"]:TB["AFTER"] + nt] = bytes(self.num[t["after"]] if t["after"] else 0 for t in T)
+        tab[TB["ROWIX"]:TB["ROWIX"] + H] = bytes(index)
+        e = [len(en)]
+        for t, x, y, v in en[:MAXEN]:
+            px, py = x * 16, (y + ENEMY_DY.get(t, 0)) * 16      # the cell of its sprite's top
+            e += [t, px & 255, px >> 8, py & 255, py >> 8]
+        tab[TB["EN"]:TB["EN"] + len(e)] = bytes(e)
+        for i, (x, y) in enumerate(self.lifts[:MAXLIFT]):
+            tab[TB["LIFTX"] + i] = x
+            tab[TB["LIFTY"] + i] = y
+        for i, (x, y, d, bgs, fl) in enumerate(self.flames[:MAXLIFT]):
+            tab[TB["FLAME"] + 9 * i:TB["FLAME"] + 9 * i + 9] = bytes(
+                [x, y, d & 255] + [self.num[b] for b in bgs] + [self.num[f] for f in fl])
+        charset = b"".join(c[0] for c in self.charset).ljust(2048, b"\0")
+        anim = bytes(b for f in range(4) for sl in self.slots for b in sl[f][0])
+        blocks = [lzpack.pack(charset), lzpack.pack(bytes(tab)), lzpack.pack(anim or b"\0"),
+                  lzpack.pack(b"".join(stored))]
+        if len(blocks[3]) > 4096:
+            problems.append("ingepakte kaart %d bytes, onder de I/O passen er 4096" % len(blocks[3]))
+        sx, sy = self.spawn or (2, 2)
+        spx, spy = sx * 16 + 11, (sy + 1) * 16 - 20     # Duke (10 x 20) on the start cell, middle at col*16+16
+        head = bytearray(HEADSIZE)
+        head[0:10] = bytes([nt & 255, len(stored), self.slot0 & 255, len(self.slots), min(len(en), MAXEN),
+                            self.num.get(("map", 0x1AE0), 0), self.num.get(("lift",), 0),
+                            min(len(self.lifts), MAXLIFT), min(len(self.flames), MAXLIFT),
+                            min(rows) if rows else 255])
+        head[10:14] = bytes([spx & 255, spx >> 8, spy & 255, spy >> 8])
+        pos = LVLOAD + HEADSIZE
+        for i, blk in enumerate(blocks):
+            head[14 + 2 * i] = pos & 255
+            head[15 + 2 * i] = pos >> 8
+            pos += len(blk)
+        head[22] = len(blocks[3]) & 255
+        head[23] = len(blocks[3]) >> 8
+        tl = (self.teles + [(255, 255, 0)] * 2)[:2]        # the two teleporters, 255 = none
+        head[24:28] = bytes([tl[0][0], tl[0][1], tl[1][0], tl[1][1]])
+        if len(self.teles) > 2:
+            problems.append("meer dan twee teleporters")
+        data = bytes(head) + b"".join(blocks)
+        if len(data) > LVMAX:
+            problems.append("levelbestand %d bytes, de buffer is %d" % (len(data), LVMAX))
+        self.sizes = [len(b) for b in blocks]
+        return bytes([LVLOAD & 255, LVLOAD >> 8]) + data, problems
+
+    def write(self, prg, png_c64, png_pc):
+        data, problems = self.binary()
+        open(prg, "wb").write(data)
         self.preview(png_c64, png_pc)
-        print("level %d: %d tegels, %d tekens (%d voor het samenvoegen, %d bewegend), %d rijen opgeslagen,"
-              " kaart %d bytes ingepakt; %d vijanden; start %s" % (
-                  n, nt, len(self.charset), self.nchars_before, len(self.slots), len(stored), len(packed),
-                  len(en), self.spawn))
+        print("level %s: %d tegels, %d tekens (%d voor het samenvoegen, %d bewegend), %d rijen, %d vijanden, "
+              "start %s; bestand %d bytes (tekens %d, tabellen %d, beweging %d, kaart %d)" % (
+                  NAMES[self.n], len(self.order), len(self.charset), self.nchars_before, len(self.slots),
+                  len(self.rows()[0]), len(self.enemies), self.spawn, len(data) - 2, *self.sizes))
         print("   %d dozen en voorwerpen naar beneden gevallen" % self.fell)
         for what, k in sorted(self.left_out.items()):
             print("   nog niet in de motor: %3d x %s" % (k, what))
-        print("   ->", asm)
+        for p in problems:
+            print("   PROBLEEM: " + p)
+        return not problems
 
     def preview(self, png_c64, png_pc):
         cs = self.charset
@@ -561,10 +770,11 @@ def lab(ch):
     return np.asarray(out, dtype=np.float64)
 
 
-def merge(weights, budget, empty, keep):
+def merge(weights, budget, empty, keep, keepw=8.0):
     """chars -> representative; merges the cheapest char into its nearest until budget is met.
-    The empty character and the characters in keep are never merged away; only the empty one
-    takes others in (a wall never shows a piece of an item)."""
+    The cost is the char's weight (how often it is in the map) times how much it differs.
+    The empty character is never merged away. The characters in keep (items, keys, doors, the
+    exit) cost keepw times as much: they stay recognisable unless there are too many of them."""
     cs = list(weights)
     rep = {c: c for c in cs}
     if len(cs) <= budget:
@@ -573,22 +783,18 @@ def merge(weights, budget, empty, keep):
     D = np.sqrt(((R[:, None, :, :] - R[None, :, :, :]) ** 2).sum(axis=3)).sum(axis=2)
     np.fill_diagonal(D, np.inf)
     alive = np.ones(len(cs), bool)
-    w = np.array([weights[c] + 1 for c in cs], dtype=np.float64)
+    w = np.array([(weights[c] + 1) * (keepw if c in keep else 1.0) for c in cs], dtype=np.float64)
     ki = cs.index(empty)
-    kept = np.array([c in keep for c in cs])
-    target = alive & ~kept
     n = len(cs)
     while n > budget:
-        Dm = np.where(target[None, :], D, np.inf)
+        Dm = np.where(alive[None, :], D, np.inf)
         near = Dm.argmin(axis=1)
         cost = w * Dm[np.arange(len(cs)), near]
         cost[~alive] = np.inf
         cost[ki] = np.inf
-        cost[kept] = np.inf
         a = int(cost.argmin())
         b = int(near[a])
         alive[a] = False
-        target[a] = False
         w[b] += w[a]
         for c, r in rep.items():
             if r == cs[a]:
@@ -602,10 +808,33 @@ def byte_lines(vals, per=16):
     return ["        .byte " + ", ".join("$%02x" % v for v in vals[i:i + per]) for i in range(0, len(vals), per)]
 
 
+def write_fx():
+    """src/gen/fx.asm: what the engine and this tool must agree on"""
+    o = ["// made by tools/pclevel.py - do not edit: the FX_ codes and the layout of a level file"]
+    for name, i in FX.items():
+        o.append(".const FX_%-9s = %d" % (name.upper(), i))
+    o.append(".const LVLOAD    = $%04x    // where a level file loads" % LVLOAD)
+    o.append(".const LVMAX     = $%04x    // its largest size" % LVMAX)
+    o.append(".const HEADSIZE  = %d" % HEADSIZE)
+    o.append(".const TABSIZE   = $%04x    // the tables (unpacked to LVTAB)" % TABSIZE)
+    for k, v in TB.items():
+        o.append(".const TB_%-6s = $%04x" % (k, v))
+    o.append(".const MAXSLOT   = %d       // moving characters" % MAXSLOT)
+    o.append(".const MAXEN     = %d       // enemies from the map" % MAXEN)
+    o.append(".const MAXLIFT   = %d       // lifts, and flamethrowers" % MAXLIFT)
+    o.append(".const NROWSLOTS = %d       // places for map rows (duke.asm rowSlots)" % NROWSLOTS)
+    open(os.path.join(ROOT, "src", "gen", "fx.asm"), "w").write("\n".join(o) + "\n")
+
+
 if __name__ == "__main__":
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-    lv = Level(n)
-    lv.convert()
-    os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-    lv.write(os.path.join(ROOT, "src", "gen", "level%d.asm" % n),
-             os.path.join(ROOT, "build", "level%d_c64.png" % n), os.path.join(ROOT, "build", "level%d_pc.png" % n))
+    os.makedirs(os.path.join(ROOT, "build", "levels"), exist_ok=True)
+    write_fx()
+    which = [int(a, 16) for a in sys.argv[1:]] or list(range(1, 13))
+    ok = True
+    for n in which:
+        lv = Level(n)
+        lv.convert()
+        ok = lv.write(os.path.join(ROOT, "build", "levels", "l%s.prg" % NAMES[n]),
+                      os.path.join(ROOT, "build", "level%s_c64.png" % NAMES[n]),
+                      os.path.join(ROOT, "build", "level%s_pc.png" % NAMES[n])) and ok
+    sys.exit(0 if ok else 1)

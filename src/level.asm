@@ -1,10 +1,8 @@
 // =====================================================================
-//  Levels: unpack a level into MAP, its colours, enemies and spawn
-//  point; change a tile while playing (on the map and on the screen);
-//  draw the whole view at once (level start, respawn).
-//
-//  The packed map (tools/levels.py): a byte below 64 is one tile;
-//  64+n is followed by a tile that repeats n+2 times.
+//  Levels: unpack the level that src/disk.asm loaded into the map rows,
+//  its colours, enemies and start; change a tile while playing (on the
+//  map and on the screen); draw the whole view at once (level start,
+//  respawn); the moving characters.
 // =====================================================================
 
 
@@ -14,33 +12,35 @@ levelLoad: {
         sta $d022
         lda lvMC2,x
         sta $d023
-        lda lvSpXL,x            // the first respawn point is the start
+        lda hSpX                // the first respawn point is the start
         sta rsXL
-        lda lvSpXH,x
+        lda hSpX+1
         sta rsXH
-        lda lvSpYL,x
+        lda hSpY
         sta rsYL
-        lda lvSpYH,x
+        lda hSpY+1
         sta rsYH
 #if AUTO
         AutoSpawn()
 #endif
-        // the rows: stored row k in slot k, the empty rows in slot LV_ROWS
+        // the rows: stored row k in slot k, the empty rows in slot hRows
         ldy #MAPH-1
 !:      ldx lvRowIx,y
         cpx #255
         bne !+
-        ldx #LV_ROWS
+        ldx hRows
 !:      lda slotLo,x
         sta mapLo,y
         lda slotHi,x
         sta mapHi,y
         dey
         bpl !--
-        lda #<LV_ROWS*128       // map position of the empty row: all 0
-        sta klaDst
-        lda #>LV_ROWS*128
+        lda hRows               // map position of the empty row (hRows*128): all 0
+        lsr
         sta klaDst+1
+        lda #0
+        ror
+        sta klaDst
         ldy #0
         ldx #128
 !:      tya
@@ -78,13 +78,17 @@ levelLoad: {
 !:      sta eT,x
         dex
         bpl !-
+        lda #0
+        sta enLo
+        sta enHi
         ldy #0
         lda (lvP),y
         sta cnt
         beq done
-        iny
+        inc lvP                 // lvEn is in LVTAB, never at a page end here
         ldx #0
-loop:   lda (lvP),y
+loop:   ldy #0
+        lda (lvP),y
         sta eT,x
         sta enT
         iny
@@ -99,9 +103,13 @@ loop:   lda (lvP),y
         iny
         lda (lvP),y
         sta eYH,x
-        iny
-        sty enY
-        ldy enT
+        lda lvP
+        clc
+        adc #5
+        sta lvP
+        bcc !+
+        inc lvP+1
+!:      ldy enT
         lda eXL,x
         clc
         adc eSX,y
@@ -114,23 +122,107 @@ loop:   lda (lvP),y
         sta eYL,x
         bcc !+
         inc eYH,x
-!:      ldy enY
-        inx
+!:      inx
         cpx cnt
         bne loop
 done:   rts
 enT:    .byte 0
-enY:    .byte 0
 }
-.errorif LV_NEN > NE, "the level has more enemies than NE"
-.errorif LV_ROWS*128+128 > $ffff, "the map positions do not fit in 16 bits"
+.errorif (lvEn & $ff) == $ff, "levelLoad steps over lvEn's first byte with inc lvP"
+.errorif MAXEN > NE-3, "NE: the level's enemies and 3 shots"
 
 // ---------------------------------------------------------------------
 // moving characters: their next frame (of four) is copied into the
 // charset in three parts, one per frame, so a frame lasts 3 frames
-// (pc: the 4-step cycle of tiles $40-$5df, about 16 per second)
-.const ANBYTES  = LV_NSLOT*8
-.const ANPART   = (ANBYTES+2)/3
+// (pc: the 4-step cycle of tiles $40-$5df, about 16 per second).
+// LVANIM holds the frames one after the other: per frame 8 bytes of each
+// of the level's hNSlot characters (from character hSlot0 on).
+// animSetup works out where each part comes from and goes to.
+animSetup: {
+        lda hNSlot              // bytes per frame: hNSlot*8
+        asl
+        asl
+        asl
+        sta anBytes
+        clc                     // a part: (bytes+2)/3
+        adc #2
+        ldx #0
+!:      cmp #3
+        bcc !+
+        sbc #3
+        inx
+        bne !-
+!:      stx anPartN
+        lda hSlot0              // where they go: CHARSET + hSlot0*8 + k*part
+        sta wL
+        lda #0
+        asl wL
+        rol
+        asl wL
+        rol
+        asl wL
+        rol
+        clc
+        adc #>CHARSET
+        sta wH
+        lda anBytes
+        sta tmp                 // bytes left
+        ldy #0
+dl:     lda wL
+        sta anDstLo,y
+        lda wH
+        sta anDstHi,y
+        lda wL
+        clc
+        adc anPartN
+        sta wL
+        bcc !+
+        inc wH
+!:      lda tmp                 // this part: min(part, left)
+        cmp anPartN
+        bcc !+
+        lda anPartN
+!:      sta anCnt,y
+        lda tmp
+        sec
+        sbc anCnt,y
+        sta tmp
+        iny
+        cpy #3
+        bne dl
+        ldy #0                  // where they come from: LVANIM + p*bytes + k*part
+        lda #<LVANIM
+        sta wL
+        lda #>LVANIM
+        sta wH
+fr:     lda wL
+        sta mapP
+        lda wH
+        sta mapP+1
+        ldx #3
+sl:     lda mapP
+        sta anSrcLo,y
+        lda mapP+1
+        sta anSrcHi,y
+        lda mapP
+        clc
+        adc anPartN
+        sta mapP
+        bcc !+
+        inc mapP+1
+!:      iny
+        dex
+        bne sl
+        lda wL
+        clc
+        adc anBytes
+        sta wL
+        bcc !+
+        inc wH
+!:      cpy #12
+        bne fr
+        rts
+}
 animInit: {
         lda #0
         sta anPhase
@@ -140,7 +232,9 @@ animInit: {
         // fall through
 }
 animStep: {
-        lda anPhase             // source: lvAnim + phase*ANBYTES + part*ANPART
+        lda hNSlot
+        beq no
+        lda anPhase             // source: anSrc[phase*3 + part]
         asl
         adc anPhase
         adc anPart
@@ -155,12 +249,13 @@ animStep: {
         lda anDstHi,x
         sta dst+2
         ldy anCnt,x
+        beq nx
 !:      dey
 src:    lda $ffff,y
 dst:    sta $ffff,y
         tya
         bne !-
-        inx
+nx:     inx
         cpx #3
         bcc !+
         lda anPhase
@@ -169,16 +264,18 @@ dst:    sta $ffff,y
         sta anPhase
         ldx #0
 !:      stx anPart
-        rts
+no:     rts
 }
 anPart: .byte 0
 anPhase: .byte 0                // also the phase of the flag and radio points
-anSrcLo: .fill 12, <[lvAnim + floor(i/3)*ANBYTES + mod(i,3)*ANPART]
-anSrcHi: .fill 12, >[lvAnim + floor(i/3)*ANBYTES + mod(i,3)*ANPART]
-anDstLo: .fill 3, <[CHARSET + LV_SLOT0*8 + i*ANPART]
-anDstHi: .fill 3, >[CHARSET + LV_SLOT0*8 + i*ANPART]
-anCnt:  .fill 3, min(ANPART, ANBYTES - i*ANPART)
-.errorif LV_NSLOT == 0 || ANPART > 255, "animStep needs 1 to 95 moving characters"
+anBytes: .byte 0
+anPartN: .byte 0
+anSrcLo: .fill 12, 0
+anSrcHi: .fill 12, 0
+anDstLo: .fill 3, 0
+anDstHi: .fill 3, 0
+anCnt:  .fill 3, 0
+.errorif MAXSLOT*8 > 255, "animSetup: a frame of moving characters is at most 255 bytes"
 
 // ---------------------------------------------------------------------
 // LZ unpacker (tools/lzpack.py): the stream at klaSrc to klaDst, up to

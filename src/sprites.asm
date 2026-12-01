@@ -53,9 +53,9 @@
 .const BULLET_COL = 13          // light green bolt (hires)
 .const BOOM_COL   = 7           // yellow
 
-.const F_BULLET = 16
-.const F_BOOM   = 17            // +0/+1
-.const F_EN     = 19            // the enemies: + EN_F_...
+.const F_EN     = 16            // the enemies ($5400): + EN_F_...
+.const F_BULLET = 60            // $5f00: the bullet
+.const F_BOOM   = 61            // +0/+1 the explosion
 
 .function pad(rows, top) {
     .var f = List()
@@ -86,6 +86,9 @@
     "........2..."), 6)
 
 .macro EnemySprites() {
+    EnemyFrames()
+}
+.macro ShotSprites() {
     // the bullet: hires, 8 x 3 pixels in the top left corner
     .byte %01111110, 0, 0, %11111111, 0, 0, %01111110, 0, 0
     .fill 64-9, 0
@@ -97,6 +100,5 @@
         }
         .byte 0
     }
-    EnemyFrames()
 }
 

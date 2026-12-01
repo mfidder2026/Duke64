@@ -5,7 +5,7 @@
                                          build/enemies_c64.png (pc | C64, per beeld)
 
 Elke vijand is een multicolor-sprite: "1" = $d025 (lichtrood, gedeeld met Duke),
-"3" = $d026 (lichtgrijs, idem), "2" = een eigen kleur per soort (de kleur met de kleinste
+"3" = $d026 (paars, idem), "2" = een eigen kleur per soort (de kleur met de kleinste
 fout over alle beelden). Zwart en wat het dichtst bij zwart ligt, wordt doorzichtig.
 Twee pc-pixels naast elkaar worden één multicolor-pixel. De wielrobot is op de pc
 32 pixels breed; hij wordt tot 24 pixels versmald.
@@ -32,21 +32,33 @@ TYPES = [
     ("CRAWLL", [[("ANIM2", i)] for i in range(40, 44)]),
     ("CRAWLR", [[("ANIM2", i)] for i in range(44, 48)]),
     ("BOMB", [[("ANIM4", 31)]]),
+    ("SHOT", [[("OBJECT0", 39)], [("OBJECT0", 40)]]),
+    # two frames each from here on; a frame of tiles under each other: rows after "/"
+    ("FLOAT", [[("ANIM0", 0)], [("ANIM0", 2)]]),
+    ("RABBIT", [["/", [("ANIM2", 18 + 2 * k)], [("ANIM2", 19 + 2 * k)]] for k in (0, 1)]),
+    ("FIRE", [["/", [("ANIM5", 2 * k)], [("ANIM5", 2 * k + 1)]] for k in (0, 1)]),
+    ("FWHEEL", [["/", [("ANIM1", 0), ("ANIM1", 1)], [("ANIM1", 2), ("ANIM1", 3)]],
+                ["/", [("ANIM1", 4), ("ANIM1", 5)], [("ANIM1", 6), ("ANIM1", 7)]]]),
 ]
 
 
 def frame_px(tiles):
-    """the pc pixels (None = transparent), squeezed to at most 24 columns"""
-    w = 16 * len(tiles)
+    """the pc pixels (None = transparent), squeezed to at most 24 columns and 21 rows. tiles is
+    a row of tiles side by side, or ["/", row, row, ...] for rows of tiles under each other"""
+    bands = tiles[1:] if tiles and tiles[0] == "/" else [tiles]
     rows = []
-    for y in range(16):
-        row = []
-        for f, i in tiles:
-            px, mk = pclevel.TILES[pclevel.BASE[f] + i]
-            row += [pclevel.EGA2C64[px[y * 16 + x]] if mk[y * 16 + x] else None for x in range(16)]
-        rows.append(row)
+    for band in bands:
+        for y in range(16):
+            row = []
+            for f, i in band:
+                px, mk = pclevel.TILES[pclevel.BASE[f] + i]
+                row += [pclevel.EGA2C64[px[y * 16 + x]] if mk[y * 16 + x] else None for x in range(16)]
+            rows.append(row)
+    w, h = len(rows[0]), len(rows)
     if w > 24:
         rows = [[r[x * w // 24] for x in range(24)] for r in rows]
+    if h > 21:
+        rows = [rows[y * h // 21] for y in range(21)]
     return rows
 
 
@@ -89,6 +101,7 @@ def main():
             data = []
             for y in range(21):
                 r = (m[y] if y < len(m) else []) + [0] * 12
+                r = r[:12]
                 for b in range(3):
                     v = 0
                     for p in range(4):
@@ -103,12 +116,12 @@ def main():
     open(os.path.join(ROOT, "src", "gen", "enemies.asm"), "w").write("\n".join(asm) + "\n")
     # preview: per frame the pc picture and the C64 sprite, 4x
     S = 4
-    im = Image.new("RGB", (8 * 2 * 26 * S, len(preview) * 20 * S), (60, 0, 60))
+    im = Image.new("RGB", (8 * 2 * 26 * S, len(preview) * 23 * S), (60, 0, 60))
     px = im.load()
     for ti, (name, pcs, mcs, own) in enumerate(preview):
         pal = (None, MC1, own, MC2)
         for fi, (p, m) in enumerate(zip(pcs, mcs)):
-            x0, y0 = fi * 2 * 26 * S, ti * 20 * S
+            x0, y0 = fi * 2 * 26 * S, ti * 23 * S
             for y, r in enumerate(p):
                 for x, c in enumerate(r):
                     if c is not None:

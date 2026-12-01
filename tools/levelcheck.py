@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""levelcheck.py - kan Duke een pc-level op de C64 uitspelen?
+
+    python3 tools/levelcheck.py 1        -> verslag + build/level1_bereik.png
+
+Speelt de natuurkunde van src/player.asm na (lopen 2 px per beeld, springen met -96/16 px,
+zwaartekracht 5/16, eerder loslaten = lagere sprong) vanaf de startplek, en zoekt alle plekken
+waar Duke kan komen. Mee doen: sleutel, slot en deuren (heeft hij de rode sleutel en het slot
+gehaald, dan zijn de rode deuren open), de instortende brug (heeft hij erop gestaan, dan valt hij
+erdoor) en de liften (staat hij erop, dan kan hij mee omhoog tot zijn hoofd ergens tegen stoot).
+Vijanden doen niet mee. Het plaatje toont de C64-kaart met in groen waar Duke komt, rood:
+voorwerpen die hij niet haalt, geel: de uitgang.
+Gemaakt naar de controle van het oude tools/levels.py (git 9912c33).
+"""
+import os
+import sys
+
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pclevel  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+W, H = pclevel.W, pclevel.H
+PW, PH = 10, 20                                         # src/player.asm
+GRAV, MAXVY, JUMPV, JUMPCUT, RUN = 5, 96, -96, -32, 2
+JUMPV_BOOTS = -111                                      # with the jump boots
+AIR, SOLID = 0, 1
+
+
+class Sim:
+    def __init__(self, kinds):
+        self.kinds = kinds
+        self.jumpv = JUMPV
+
+    def kind(self, tx, ty):
+        if 0 <= tx < W and 0 <= ty < H:
+            return self.kinds[ty][tx]
+        return SOLID if ty >= H or tx < 0 or tx >= W else AIR
+
+    def stand_on(self, tx, ty):
+        return self.kind(tx, ty) == SOLID
+
+    def step(self, s, l, r, u, nu):
+        px, py, pys, vy, gnd = s
+        if l:
+            px = self.move_x(px, py, -RUN)
+        if r:
+            px = self.move_x(px, py, RUN)
+        if nu and gnd:
+            vy, gnd = self.jumpv, 0
+        if not u and vy < JUMPCUT:
+            vy = JUMPCUT
+        return self.fall(px, py, pys, vy)
+
+    def move_x(self, px, py, d):
+        npx = px + d
+        tx = (npx if d < 0 else npx + PW - 1) >> 4
+        for off in (0, PH // 2, PH - 1):
+            if self.kind(tx, (py + off) >> 4) == SOLID:
+                return tx * 16 - PW if d > 0 else tx * 16 + 16
+        return npx
+
+    def fall(self, px, py, pys, vy):
+        vy = min(vy + GRAV, MAXVY)
+        npys = pys + vy
+        npy = npys >> 4
+        ca, cb = (px + 1) >> 4, (px + PW - 2) >> 4
+        snapped = False
+        if vy >= 0:
+            ty0, ty = (py + PH - 1) >> 4, (npy + PH - 1) >> 4
+            if ty != ty0 and (self.stand_on(ca, ty) or self.stand_on(cb, ty)):
+                npy, vy, snapped = ty * 16 - PH, 0, True
+        else:
+            ty0, ty = py >> 4, npy >> 4
+            if ty != ty0 and (self.kind(ca, ty) == SOLID or self.kind(cb, ty) == SOLID):
+                npy, vy, snapped = ty0 * 16, 0, True
+        py = npy
+        pys = py * 16 if snapped else npys
+        gnd = 0
+        if vy >= 0 and (py + PH) & 15 == 0:
+            ty = (py + PH) >> 4
+            if self.stand_on(ca, ty) or self.stand_on(cb, ty):
+                gnd, vy, pys = 1, 0, py * 16
+        return (px, py, pys, vy, gnd)
+
+
+def body_cells(s):
+    px, py = s[0], s[1]
+    return {(x, y) for x in (px >> 4, (px + PW - 1) >> 4)
+            for y in (py >> 4, (py + PH // 2) >> 4, (py + PH - 1) >> 4)}
+
+
+def explore(sim, start):
+    seen, todo, touched = set(), [start], set()
+    plans = [("walk", dx, 4, 0) for dx in (-1, 1)]
+    for dx in (-1, 0, 1):
+        for hold in ((60,) if dx == 0 else (6, 12, 18, 26, 60)):
+            for up in (60, 9):
+                plans.append(("jump", dx, hold, up))
+    while todo:
+        s = todo.pop()
+        k = (s[0] >> 2, s[1] >> 2)
+        if k in seen:
+            continue
+        seen.add(k)
+        touched |= body_cells(s)
+        for kind, dx, hold, up in plans:
+            t = s
+            for f in range(600):
+                l, r = (dx < 0 and f < hold), (dx > 0 and f < hold)
+                t = sim.step(t, l, r, kind == "jump" and f < up, kind == "jump" and f == 0)
+                touched |= body_cells(t)
+                if f >= (hold if kind == "walk" else 2) and t[4]:
+                    break
+            if t[4] and (t[0] >> 2, t[1] >> 2) not in seen:
+                todo.append(t)
+    return touched
+
+
+def check(n):
+    lv = pclevel.Level(n)
+    fx = {k: t["fx"] for k, t in lv.tiles.items()}
+    kinds0 = [[lv.tiles[lv.cells[y][x]]["kind"] for x in range(W)] for y in range(H)]
+    cells_fx = {}
+    for y in range(H):
+        for x in range(W):
+            k = lv.cells[y][x]
+            f = fx[k]
+            if f:
+                cells_fx.setdefault(f, set()).add((x, y))
+            shot = lv.tiles[k]["shot"]                  # a box: what is in it
+            if shot and fx[shot]:
+                cells_fx.setdefault(fx[shot], set()).add((x, y))
+    F = pclevel.FX
+    sx, sy = lv.spawn
+    py0 = (sy + 1) * 16 - PH
+    s = (sx * 16 + 11, py0, py0 * 16, 0, 0)
+    sim = Sim(kinds0)
+    for _ in range(400):                                # let him land
+        s = sim.step(s, 0, 0, 0, 0)
+        if s[4]:
+            break
+
+    def stand(x, row):                                  # Duke standing on cell (x, row)
+        py = row * 16 - PH
+        return (x * 16 + 3, py, py * 16, 0, 1)
+
+    def world(opened, bridge):
+        k = [r[:] for r in kinds0]
+        for f in opened:                                # doors of these colours, force fields
+            if isinstance(f, tuple):                    # a rocket: the cell under it, one above
+                _, rx, ry = f
+                k[ry + 1][rx] = AIR
+                for yy in range(ry - 3, max(-1, ry - 11), -1):
+                    if k[yy][rx] == SOLID:
+                        k[yy][rx] = AIR
+                        break
+                continue
+            for x, y in cells_fx.get(F[f], ()):
+                k[y][x] = AIR
+        if bridge:
+            for x, y in cells_fx.get(F["bridge"], ()):
+                k[y][x] = AIR
+        return k
+
+    def has(f, t):
+        return bool(cells_fx.get(F[f], set()) & t)
+
+    # explore until nothing new: doors open once their key and lock are reached, the force
+    # fields once the card and the slot are; the bridge drops once he stood on it; a lift takes
+    # him up its column; a teleporter to the other one; the boots make him jump higher
+    touched = set()
+    starts = {s}
+    # the boots of level 5 stay Duke's: the levels after it are played with them
+    opened, bridge, boots = set(), False, n in (6, 7, 8, 9, 10, 11, 12)
+    while True:
+        k = world(opened, bridge)
+        sim = Sim(k)
+        sim.jumpv = JUMPV_BOOTS if boots else JUMPV
+        t = set()
+        for st in list(starts):
+            t |= explore(sim, st)
+        touched |= t
+        new_opened = set(opened)
+        for c in "RGBM":
+            if has("key" + c, touched) and has("lock" + c, touched):
+                new_opened.add("door" + c)
+        if has("card", touched) and has("slot", touched):
+            new_opened.add("ffield")
+        new_starts = set(starts)
+        planks = cells_fx.get(F["bridge"], set())
+        new_bridge = bridge or bool({(x, y - 1) for x, y in planks} & touched)
+        if new_bridge and not bridge:
+            x, y = min(planks)
+            new_starts.add(stand(x, y))
+        for lx, ly in lv.lifts:
+            if (lx, ly - 1) in touched:
+                row = ly
+                while row > 2 and k[row - 3][lx] != SOLID:
+                    row -= 1
+                    new_starts.add(stand(lx, row))
+        tele = [(x, y) for x, y, c in lv.teles]
+        if len(tele) == 2:
+            for i in (0, 1):
+                if {(tele[i][0], tele[i][1]), (tele[i][0], tele[i][1] - 1)} & touched:
+                    new_starts.add(stand(tele[1 - i][0], tele[1 - i][1] + 1))
+        for rx, ry in lv.rockets:                       # a rocket he can shoot at: its holes
+            if ("rocket", rx, ry) not in opened and any((xx, yy) in touched for yy in (ry - 2, ry - 1, ry)
+                                                       for xx in range(rx - 10, rx + 11)):
+                new_opened.add(("rocket", rx, ry))
+        new_boots = boots or has("boots", touched)
+        if new_opened == opened and new_starts == starts and new_bridge == bridge and new_boots == boots:
+            break
+        opened, starts, bridge, boots = new_opened, new_starts, new_bridge, new_boots
+    report = []
+    exit_ok = bool(cells_fx.get(F["exit"], set()) & touched)
+    report.append("uitgang: " + ("bereikbaar" if exit_ok else "NIET bereikbaar"))
+    report.append("open: " + (", ".join(sorted(str(o) if isinstance(o, str) else "raket" for o in opened)) or "-")
+                  + ("; schoenen" if boots else ""))
+    picks = {(x, y) for f, cs in cells_fx.items() if 1 <= f <= F["balloon"] for x, y in cs}
+    missed = sorted(picks - touched)
+    report.append("voorwerpen: %d van %d bereikbaar" % (len(picks) - len(missed), len(picks)))
+    # the picture: the C64 map, reach in green, missed pickups in red, the exit in yellow
+    im = Image.open(os.path.join(ROOT, "build", "level%s_c64.png" % pclevel.NAMES[n])).convert("RGB")
+    ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    for x, y in touched:
+        if 0 <= x < W and 0 <= y < H:
+            d.rectangle([x * 16, y * 16, x * 16 + 15, y * 16 + 15], fill=(0, 255, 0, 70))
+    for x, y in missed:
+        d.rectangle([x * 16, y * 16, x * 16 + 15, y * 16 + 15], outline=(255, 0, 0, 255), width=2)
+    for x, y in cells_fx.get(F["exit"], ()):
+        d.rectangle([x * 16, y * 16, x * 16 + 15, y * 16 + 15], outline=(255, 255, 0, 255), width=2)
+    out = os.path.join(ROOT, "build", "level%s_bereik.png" % pclevel.NAMES[n])
+    Image.alpha_composite(im.convert("RGBA"), ov).convert("RGB").save(out)
+    print("level %s: " % pclevel.NAMES[n] + "; ".join(report))
+    if missed:
+        print("   niet te halen:", " ".join("(%d,%d)" % c for c in missed))
+    print("   ->", out)
+    return exit_ok
+
+
+if __name__ == "__main__":
+    ok = True
+    for a in (sys.argv[1:] or ["1"]):
+        ok = check(int(a, 16)) and ok
+    sys.exit(0 if ok else 1)

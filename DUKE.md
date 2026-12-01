@@ -141,7 +141,11 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
       de echte kaart (128 x 90), tegels, voorwerpen, sleutel, slot, deuren en uitgang.
 - [x] Vijanden van level 1 uit de pc-grafiek (2026-12-01): robots, muurkruipers, bommen;
       de Venom-resten (bazen, dynamiet, oude levels) zijn opgeruimd.
-- [ ] Levelkaarten (`CAMP 1` enz.) nabouwen.
+- [x] Level 1 compleet (2026-12-01): instortende brug, liften, vlammenwerpers, dynamietdozen,
+      schoten van de wielrobot; `tools/levelcheck.py` bewijst dat de uitgang te halen is.
+- [x] Alle 12 pc-levels van diskette, in de volgorde van de pc, met de gang en de teksten
+      ertussen (2026-12-02); uit te spelen: 1, gang, 3, 4, 5, 6, C. Zie "Alle levels van diskette".
+- [ ] Levels 7, 8 (grijphaken), 9, A en B (Dr. Proton) uitspeelbaar maken.
 
 ### Valkuilen bij testen (gemeten 2026-11-30)
 - Zonder warp duurt het van-schijf-laden van de 51 KB-prg 10–25 s. Testen
@@ -161,7 +165,10 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
 S="$HOME/Development/Duke64/.opencode/skills/c64-kickassembler"
 python3 tools/dn1_tekst.py > docs/dn1-teksten.txt                                   # alle EXE-teksten
 python3 tools/worldal.py render pc-original/WORLDAL1.DN1 build/wereld1.png          # level 1 op papier
-python3 tools/pclevel.py 1        # level 1 naar de motor: src/gen/level1*.asm + build/level1_c64.png
+python3 tools/pclevel.py          # alle levels naar de motor: build/levels/l1.prg ... lc.prg
+python3 tools/mkdisk.py           # de diskette: build/duke.d64
+python3 tools/enemies_c64.py      # de vijanden: src/gen/enemies.asm + build/enemies_c64.png
+python3 tools/levelcheck.py 1     # haalt Duke de uitgang en de voorwerpen? build/level1_bereik.png
 python3 tools/dn1.py render pc-original/DUKE.DN1 build/pc_menu.png     # menuscherm bekijken
 python3 "$S/c64beeld.py" bitmap build/pc_menu.png assets/pc/duke_mc   # DUKE.DN1 (Duke) naar C64
 python3 tools/dn1.py render pc-original/DN.DN1 build/pc_titel.png      # origineel bekijken
@@ -257,10 +264,10 @@ Hersteld:
 
 ## Level 1 van de pc (2026-12-01)
 
-`tools/pclevel.py 1` zet `pc-original/WORLDAL1.DN1` om; het resultaat staat in
-`src/gen/level1_def.asm` (constanten) en `src/gen/level1.asm` (gegevens), niet met de hand
-veranderen. `docs/niveaus/level1_pc.png` en `level1_c64.png` laten het hele level zien
-zoals de pc en zoals de C64 het tekent.
+`tools/pclevel.py` zet `pc-original/WORLDAL1.DN1` om (sinds 2026-12-02 naar een levelbestand
+op de diskette, zie "Alle levels van diskette"; de geheugenindeling hieronder is daar ook
+veranderd). `docs/niveaus/level1_pc.png` en `level1_c64.png` laten het hele level zien zoals de
+pc en zoals de C64 het tekent.
 
 **Tegels en tekens.**
 - Elke C64-tegel is 2 x 2 multicolor-tekens: `$d021` zwart, `$d022` lichtgrijs, `$d023`
@@ -276,7 +283,7 @@ zoals de pc en zoals de C64 het tekent.
   `animStep` kopieert het volgende beeld in drie stukken, één per beeld; een tegel
   die maar één keer in het level staat, staat stil.
 
-**Geheugen.**
+**Geheugen** (de eerste indeling, voor de diskette):
 - De kaart is 128 x 90 tegels, één byte per tegel. Ze staat in rijen van 128 bytes op
   vrije plekken: `rowSlots` in `duke.asm`, per rij `mapLo`/`mapHi`.
 - Lege rijen delen één plek: level 1 heeft 69 rijen met inhoud, dus 70 plekken.
@@ -309,11 +316,8 @@ zoals de pc en zoals de C64 het tekent.
 - **Uitgang:** 2 x 2 tegels.
 - **Punten die prikken en de blauwe reactor:** doen pijn.
 - **Vijanden:** zie "Vijanden van level 1" hieronder.
-- **Nog niet in de motor:**
-  - de springrobot en 4 vlammenwerpers;
-  - de dynamietdozen (worden lege dozen);
-  - de lift en de instortende brug (staan stil);
-  - het ACME-bord (valt niet).
+- **Nog niet in de motor:** de springrobot (2 x 3 tegels) en het ACME-bord (valt niet).
+  Brug, liften, vlammenwerpers, dynamiet en vijandschoten: zie "Level 1 compleet" hieronder.
 - Na level 1 volgt nu het einde van de aflevering (`NLEVELS = 1`).
 
 **Getest:**
@@ -387,8 +391,206 @@ zijn pc-cel; `levelLoad` telt daar de plek van de hitbox bij op (`eSX`/`eSY`).
 **Nog open:**
 - welke beelden van de wielrobot links en welke rechts horen, is niet nagekeken;
 - de robots vallen op de pc in onderdelen uiteen (ANIM1 35-41); hier is het de explosie;
-- de springrobot (2 x 3 tegels, groter dan een sprite) en de vlammenwerpers ontbreken;
-- schoten van vijanden ontbreken.
+- de springrobot (2 x 3 tegels, groter dan een sprite) ontbreekt.
+
+## Level 1 compleet: brug, liften, vlammen, dynamiet, schoten (2026-12-01)
+
+`tools/levelcheck.py 1` speelt de sprongen van `player.asm` na op de kaart (kopie van het plaatje in `docs/niveaus/level1_bereik.png`). Het meldt of Duke
+de uitgang, de sleutel en de voorwerpen haalt, en tekent dat in `build/level1_bereik.png`.
+Sleutel/slot/deuren, de brug en de liften doen mee.
+
+**Wat de controle liet zien:**
+- Eerst was de hele ondergrondse helft onbereikbaar. Op de pc kom je daar via de instortende
+  brug (29-32, 51), en die was een vaste tegel.
+- Nu: de uitgang en de rode sleutel zijn bereikbaar, en 48 van de 58 voorwerpen.
+
+**Wat Duke niet haalt (bekend):**
+- 4 ballonnen op een pilaar, 6 tegels boven de vloer: te hoog voor een sprong, ook op de pc
+  zonder springschoenen.
+- 6 diskettes in een dichte kamer (117-123, 55-68) met een lift erin. Hoe Duke daar binnenkomt,
+  staat niet in de gegevens; misschien door de bakstenen in de muur op (116, 55-56).
+- Losse voorwerpen laat de omzetter vallen, net als dozen. In level 1 hangen er 7 tot 11
+  tegels boven de vloer, buiten elk springbereik; ze moeten dus wel vallen. Bij re-Duke is
+  alleen het vallen van dozen gelezen.
+
+**De onderdelen** (`src/props.asm`, gegevens uit re-Duke `behaviour.js`, `blast.js`, `shots.js`;
+de pc doet 16 stappen per seconde, hier is dat elke 3 beelden):
+- **Instortende brug:**
+  - de planken krijgen `FX_BRIDGE` en eigen tegelnummers (gewone planken elders storten niet in);
+  - erop staan zet hem klaar, eraf stappen zet hem op scherp;
+  - weer erop: in één keer krijgt elke plank de tegel erboven, en Duke valt.
+- **Liften (2):**
+  - Duke staat op de lift (OBJECT0 5) en houdt omhoog vast, zonder omlaag;
+  - de lift gaat dan per stap een rij omhoog, met Duke erop, zolang er boven zijn hoofd plaats
+    is, en laat een schacht (0x1AE0) achter;
+  - zonder Duke zakt de lift terug, en de schacht wordt weer leeg;
+  - omhoog op een lift is geen sprong (`liftOn` in `player.asm`).
+- **Vlammenwerpers (4):**
+  - één klok van 65 toestanden; in toestand 25-44 brandt de vlam, drie tegels breed;
+  - de vlamtegels (OBJECT0 25/27 en 30/32, op zwart) doen pijn (`FX_HURT`);
+  - het wisselen van de tegels gebeurt in de rustige beelden;
+  - niet nagebouwd: het flakkeren van het mondstuk en het wisselen tussen twee vlambeelden.
+- **Dynamietdoos (4):**
+  - een schot maakt er dynamiet van (ANIM2 16);
+  - na 36 beelden een grote explosie;
+  - 21 beelden lang doet die pijn tot 72 pixels links en rechts en 24 pixels erboven en
+    eronder. Op de pc zijn dat wolkjes tot 4 tegels opzij die stoppen bij muren en gaten;
+  - de doos wordt achtergrond.
+- **Schoten van de wielrobot:**
+  - bij elke draai één schot (OBJECT0 39/40), 3 pixels per beeld, in de laatste 3
+    vijandplaatsen (de pc heeft er ook 3);
+  - weg bij een muur of ver van het beeld;
+  - kost Duke 1 gezondheid. Duke's kogels gaan erdoorheen.
+
+**Getest** (AUTO-patronen in `src/autotest.asm`):
+- `:PAT=8 :TX=27 :TY=50`: de brug valt weg na op-af-op; Duke valt van y 796 naar 1052.
+- `:PAT=9 :TX=97 :TY=49`: de lift stijgt met Duke van rij 50 naar 37.
+  - Boven zitten twee muurkruipers naast de schacht. Die raken hem, en de klap terug duwt
+    hem eraf; daarna zakt de lift terug.
+- `:PAT=10 :TX=66 :TY=35`: de doos wordt dynamiet en ontploft. Duke staat 3 tegels ervandaan
+  en verliest 1 gezondheid.
+- Vlammen: op beeld 100 branden ze, op 150 is de achtergrond terug.
+- Schoten: op beeld 300 vliegt er een schot naar links.
+- flowtest, toetsentest, slot/deur (`:PAT=6`) en uitgang (`:PAT=7`): alles goed.
+
+**Rekentijd** (PROFILE, lopend en schietend, en de val door de brug):
+- tot **305 van de 312 lijnen**, met wisselingen van zo'n 10 lijnen tussen metingen;
+- het zwaarste beeld is nog steeds de schuine val met een scrollstap in twee richtingen;
+- de onderdelen zelf kosten nu weinig: Duke's voettegel wordt één keer per beeld berekend;
+- er blijft weinig ruimte over. Een volgende stap die per beeld meer rekent, moet dit beeld
+  sparen, of `drawCol` sneller maken.
+
+## Alle levels van diskette (2026-12-02)
+
+Het spel staat nu op een diskette, `build/duke.d64`. De levels zijn bestanden die het laadt;
+het programma zelf bevat geen level meer.
+
+**Bouwen:**
+
+```bash
+"$S/build.sh" src/duke.asm       # het programma
+python3 tools/pclevel.py         # alle 12 pc-levels: build/levels/l1.prg ... lc.prg (+ src/gen/fx.asm)
+python3 tools/mkdisk.py          # build/duke.d64: DUKE, TITLE, L1 ... LC (c1541 uit VICE)
+```
+
+**Spelen:** `build/duke.d64` in VICE starten (autostart) of op een echte C64 met
+`LOAD"*",8,1`. Het programma alleen werkt niet meer: het moet zijn levels kunnen laden.
+
+**Testen:** `tools/flowtest.py` en `tools/keytest.py` zetten `build/duke.d64` in station 8 en
+spuiten het programma direct in het geheugen (`-autostartprgmode 1`). Daardoor werkt dat ook
+voor test-bouwsels (AUTO, KEYTEST) met dezelfde diskette. Een andere diskette: `DISK=...`.
+
+**Het laden** (`src/disk.asm`):
+- De KERNAL laadt "L1".."LC" naar `$6000`. Daarbij staan de raster-IRQ en de muziek even
+  stil, en het scherm toont LOADING met de naam van het level.
+- De zeropage `$90-$ff` wordt bewaard en teruggezet, en `$9d` = 0 houdt de KERNAL stil.
+- Het station is het station waarvan het spel kwam (`$ba` bij de start).
+- Een levelbestand is een kop van 32 bytes plus vier LZ-stromen:
+  - de tekens → `$4000`;
+  - de tabellen → `LVTAB` (`$e000`, 2,9 KB: tegeltekens, soort, effect, schot, na,
+    rijindex, vijanden, liften, vlammenwerpers);
+  - de bewegende tekens → `LVANIM` (`$0400`);
+  - de ingepakte kaart → onder de I/O (`$d000`).
+- De indeling legt `tools/pclevel.py` vast in `src/gen/fx.asm`.
+- Daarna bouwt `fontInit` de lettertypen opnieuw, want die stonden in de laadbuffer.
+- **Het titelplaatje:** dat staat bij de start op `$e000`, waar daarna `LVTAB` en kaartrijen
+  komen. Komt de titel terug (na game over), dan laadt `titleLoad` hem van de diskette ("TITLE").
+- **Kaartrijen:** er zijn 96 plekken; het grootste level heeft er 91 nodig.
+  - `$6000-$71ff`, `$7600-$77ff`, `$eb80-$ff7f`, en de tekstfont `$7800-$7fff`.
+  - De kogel en de ontploffing staan nu op `$5f00`.
+
+**De volgorde van aflevering 1** (re-Duke `levelinfo.js`; `src/levels.asm`):
+- Er zijn 21 plaatsen: level 1, 3, 4, 5, 6, 7, 8, 9, A, B, C, met ertussen steeds de gang
+  (WORLDAL2).
+- In de HUD heten ze LEVEL 1 tot en met LEVEL 11, en HALLWAY.
+- Vóór een level plaagt Dr. Proton (met zijn gezicht, `say`); vóór de gang komt een tip op
+  een tekstscherm. De teksten komen uit DN1.EXE, de plaats per tekst uit re-Duke
+  `messages.js`.
+- Na de laatste plaats volgt het einde van de aflevering.
+
+**Wat de omzetter nu ook doet:**
+- **0x1800 is géén muur:** Duke loopt er doorheen. Zo kom je in de geheime gangen: de
+  dichte kamer van level 1, de blauwe sleutel van level 3.
+- **Tegels samenvoegen:** tegels die na het samenvoegen van tekens gelijk zijn, delen een
+  nummer. Zijn het er dan nog meer dan 256, dan worden gewone tegels die het meest op elkaar
+  lijken samengevoegd (level B).
+- **Tekens samenvoegen:** de tekens van voorwerpen zijn niet meer volledig beschermd, maar
+  kosten 8 keer zoveel. Eerst slokte het lege teken bij level 6 alle muren op.
+- **Bewegende tekens:** zijn het er meer dan 31, dan staan de minst gebruikte stil.
+- **Vijanden:** de omzetter sorteert ze op x en houdt er hoogstens 69 over, gelijk verdeeld.
+  Level 6 heeft er 154, en 85 daarvan vallen weg; dat is een afwijking. Elk beeld kijkt de
+  engine alleen naar de vijanden in een venster rond de camera (`enWindow`).
+- **Rijen delen:** gelijke rijen waarin nooit iets verandert, delen een plek. De gang past
+  zo in 12 rijen.
+
+**Nieuw in de engine** (gegevens uit re-Duke `behaviour.js`, `physics.js`):
+- **Sleutels, sloten en deuren** in rood, groen, blauw en magenta. De HUD toont de letters,
+  en een C voor de toegangskaart.
+- **Toegangskaart en kaartlezer:** met omhoog en de kaart gaan alle staande krachtvelden uit.
+  Liggende krachtvelden en uitschuivende punten doen pijn.
+- **Teleporters:** omhoog stuurt Duke naar de andere teleporter.
+- **Lopende banden:** ze nemen Duke mee, 2 en 3 pixels per beeld om en om.
+- **Springschoenen:** daarmee springt Duke 4/3 zo hoog (pc: 48 → 64 px). Ze blijven van hem,
+  net als de grijphaken en meer vuurkracht (sneller schieten).
+- **Raketten:** een schot maakt een gat onder de raket en in de eerste muur erboven (+200).
+- **Ventilatoren:** staan stil, maar zijn wel te beschieten (+1000).
+- **Rotsen, water, ramen, het berichtenbord:** versiering.
+- **Nieuwe vijanden** (`tools/enemies_c64.py`):
+  - **zwevende robot:** drijft naar Duke en schiet; bij aanraking ontploft hij;
+  - **stekelbom:** doet pijn en ontploft;
+  - **paars konijn:** loopt;
+  - **vuurmonster:** loopt, en is niet stuk te schieten;
+  - **vuurwiel:** twee treffers, 5000 punten.
+  - Wat twee tegels hoog is, wordt tot 21 sprite-regels samengeperst. Deze soorten hebben
+    twee beelden: er zijn maar 28 spriteplekken voor vijanden.
+
+**Uitspeelbaar?** `tools/levelcheck.py <n>`. Die doet mee: deuren, kaart, krachtvelden,
+brug, liften, teleporters, raketten, de schoenen, en dozen tellen als hun inhoud. De
+schoenen van level 5 gelden voor de levels erna.
+
+| Level (bestand) | Uitgang | Voorwerpen | Wat in de weg zit |
+|---|---|---|---|
+| 1 | ja | 84 / 89 | |
+| gang (2) | ja | – | |
+| 3 | ja | 36 / 53 | |
+| 4 | ja | 106 / 106 | |
+| 5 | ja (schoenen) | 43 / 53 | |
+| 6 | ja (schoenen) | 198 / 198 | |
+| 7 | **nee** | 42 / 48 | groene sleutel in een kamer onder raketten; de route erheen niet gevonden |
+| 8 | **nee** | 56 / 84 | grijphaken (aan roosterplafonds hangen) zitten nog niet in de engine |
+| 9 | **nee** | 14 / 61 | niet uitgezocht |
+| A | **nee** | 6 / 42 | niet uitgezocht |
+| B | **nee** | 83 / 101 | Dr. Proton (eindbaas) zit nog niet in het spel |
+| C | ja (schoenen) | 41 / 92 | |
+
+Na level 7 kom je dus nog niet verder. De controle speelt de sprongen van `player.asm`
+na. Wat ze niet nadoet, kan op de C64 anders uitvallen:
+- vijanden;
+- de wind van de ventilatoren;
+- dat Duke op de pc 16 pixels breed en 32 hoog is, en hier 10 bij 20.
+
+**Getest** (VICE, de laatste bouw):
+- flowtest: alles goed (laadt level 1 en de titel van de diskette);
+- toetsentest: alles goed;
+- slot/deur, uitgang (daarna `level` = 1), brug, lift en dynamiet in level 1;
+- teleporter (naar 20,82) en kaartlezer (krachtvelden open) in level 4, de band in level 7;
+- alle 12 levels geladen met VERIFY: geen fout in het beeld (`build/levels_overzicht.png`);
+- rekentijd: level 1 tot 305 lijnen (de schuine val), het robotlevel 6 tot 220.
+
+**Sprites:**
+- Duke kiest zijn pixels nu met Lab-afstand: de loop van het geweer is langer, en armen en
+  riem tonen meer grijs.
+- Een zoektocht over Duke en alle vijanden samen gaf paars als beste tweede gedeelde kleur
+  (`$d026`), 26% dichter bij de pc voor Duke. Maar dan werd het geweer huidkleurig, dus
+  `$d026` bleef lichtgrijs.
+- Een vierde kleur (het paarse vest) of een scherp wit geweer vraagt een derde sprite per
+  frame, en daar is in de VIC-bank geen 1 KB meer voor.
+
+**Nog niet gedaan:**
+- grijphaken (hangen en klimmen), de springrobot (2 x 3 tegels), helikopter, slang,
+  Dr. Proton, de wind van de ventilatoren, de gang-bonussen;
+- het water spiegelt niet; de robohand werkt niet (ook op de pc niet);
+- levels 7, 9 en A uitzoeken: de uitgang is nog niet bereikbaar.
 
 ## Doorlichting 2026-12-01: gevonden en hersteld
 

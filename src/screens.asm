@@ -667,6 +667,7 @@ titleScreen: {
 // The bitmap overwrites $6000-$7f3f: the fonts are rebuilt here, the
 // map and the tile tables at the start of each level.
 titlePic: {
+        jsr titleLoad           // from the disk, if a level stood at $e000
         jsr textMode
         lda #1                  // irqText leaves the VIC registers alone
         sta picMode
@@ -930,7 +931,8 @@ splashText:
         .byte 0, $ff
 
 // the packed title picture (tools/kla_pack.py); klaTitle itself sits in the
-// high block at $e000, see the end of duke.asm
+// high block at $e000, see the end of duke.asm. A level puts its tables
+// there; titleLoad (src/disk.asm) then loads it back from the disk ("TITLE").
 .var klaBin = LoadBinary("assets/pc/titel_mix.bin")   // tools/titel_c64.py
 // the faces of the speeches (talk.asm): BADGUY.DN1 and DUKE.DN1
 .var protonBin = LoadBinary("assets/pc/badguy_mc.bin")
@@ -950,22 +952,33 @@ cardScreen: {
         ldx level
         bne other
         jmp dialogues
-other:  jsr textMode
-        ldx #<cut1              // before level 2 the first message, then the second
-        ldy #>cut1
-        lda level
-        cmp #1
-        beq shown
-        ldx #<cut2
-        ldy #>cut2
-shown:  stx txP
-        sty txP+1
+other:  lda lvMsgHi,x             // what is said before this place (levels.asm)
+        bne !+
+        rts
+!:      txa
+        and #1
+        bne hint
+        lda lvMsgLo,x           // before a level: Dr. Proton, with his face
+        pha
+        ldy lvMsgHi,x
+        pla
+        tax
+        lda #0
+        jmp say
+hint:   jsr textMode            // before the hallway: a hint
+        ldx level
+        lda lvMsgLo,x
+        sta txP
+        lda lvMsgHi,x
+        sta txP+1
         ldx #10
         lda #15
         jsr centLines
         ldx #<pressAny
         ldy #>pressAny
         jsr print
+        lda #$1b
+        sta $d011
         jmp waitKey
 }
 dialogues: {
@@ -1003,25 +1016,6 @@ talk2:  .text "YOU'RE WRONG, PROTON"
         .text "TIME TO WATCH OPRAH!"
         .byte 0
         .byte $ff
-cut1:   .text "SURPRISE DUKE, I'LL BE"
-        .byte 0
-        .text "TRACKING YOUR EVERY MOVE"
-        .byte 0
-        .text "WITH MY SECURITY CAMERA"
-        .byte 0
-        .text "SYSTEM!"
-        .byte 0
-        .byte $ff
-cut2:   .text "ON THE NEXT LEVEL YOU'LL"
-        .byte 0
-        .text "NEED TO FIND A SPECIAL"
-        .byte 0
-        .text "ACCESS CARD THAT LOOKS"
-        .byte 0
-        .text "LIKE A COMPUTER BOARD."
-        .byte 0
-        .byte $ff
-
 // one line, 0, the next line, ... $ff: centred from row X in colour A
 centLines: {
         stx clRow

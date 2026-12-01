@@ -22,7 +22,10 @@ Frames van de motor: 0 staan, 1-4 rennen, 5 springen, 6 vallen, 7 klimmen; 8-15 
 naar links.
 """
 import os
+import sys
 from PIL import Image, ImageDraw, ImageFont
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pclevel  # noqa: E402  (palette and colour distance)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -40,7 +43,8 @@ C64PAL = [(0, 0, 0), (255, 255, 255), (104, 55, 43), (112, 164, 178), (111, 61, 
 # the colours on the C64 (sprites.asm uses the same values)
 COL_HAIR = 7      # eigen kleur van het lijf: geel
 COL_SKIN = 10     # $d025: lichtrood
-COL_GUN = 15      # $d026: lichtgrijs
+COL_GUN = 15      # $d026: lichtgrijs, het geweer (paars gaf het vest kleur, maar maakte het
+                  # geweer huidkleurig: zie DUKE.md)
 COL_JEANS = 6     # eigen kleur van de broek: blauw
 
 # engine frame -> (MAN file, frame in that file)
@@ -116,15 +120,27 @@ def mc_pixel(a, b):
     return a if VOORRANG[a] <= VOORRANG[b] else b
 
 
+KCOL = {".": 0, "S": COL_SKIN, "Y": COL_HAIR, "W": COL_GUN}
+
+
 def lijf(px, x0):
-    """21 rijen x 12 multicolor-pixels (klassen) van het venster vanaf x0."""
+    """21 rijen x 12 multicolor-pixels (klassen) van het venster vanaf x0. Per paar pc-pixels
+    de kleur met de kleinste afstand in Lab (gekleurde pixels wegen zwaarder); zwart en
+    donkergrijs zijn doorzichtig, blauw is voor de broek."""
     rijen = []
     for y in range(21):
         rij = []
         for cel in range(12):
-            a = kl(px, y, x0 + 2 * cel)
-            b = kl(px, y, x0 + 2 * cel + 1)
-            rij.append(mc_pixel("." if a == "B" else a, "." if b == "B" else b))
+            cs = []
+            for xx in (x0 + 2 * cel, x0 + 2 * cel + 1):
+                c = px[y][xx] if 0 <= xx < 32 else None
+                cs.append(None if c is None or c in (0, 8, 1, 9) else pclevel.EGA2C64[c])
+            if cs[0] is None and cs[1] is None:
+                rij.append(".")
+                continue
+            a, b = (0 if c is None else c for c in cs)
+            rij.append(min(KCOL, key=lambda k: pclevel.dist(a, KCOL[k]) * pclevel.SAL[a] +
+                           pclevel.dist(b, KCOL[k]) * pclevel.SAL[b]))
         rijen.append(rij)
     return rijen
 

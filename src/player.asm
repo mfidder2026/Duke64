@@ -15,6 +15,7 @@
 .const GRAV     = 5
 .const MAXVY    = 96
 .const JUMPV    = -96           // about 3.5 tiles high
+.const JUMPVB   = -111          // with the jump boots: 4/3 as high (pc: 48 and 64 pixels)
 .const JUMPCUT  = -32           // up released early: a lower jump
 
 // tile kinds (solTab)
@@ -349,7 +350,8 @@ sh:     lda kb4
 !:      stx kbJ
         rts
 }
-lsHeld: .byte LSLOCK            // frames left SHIFT was down without a cursor key
+lsHeld: .byte LSLOCK
+jumpV:  .byte JUMPV             // the jump's speed (the boots make it JUMPVB)            // frames left SHIFT was down without a cursor key
 
 // port A with one keyboard column low; a test build (-define KEYTEST)
 // reads kFake+column instead, which tools/keytest.py fills through the
@@ -424,13 +426,15 @@ walk:   lda pressed
         jsr kindCentre
         cmp #S_LADDER
         beq startClimb
-!:      // jump
+!:      // jump (not on a lift: there up makes it rise, actors.asm)
         lda newPress
         and #J_UP
         beq !+
         lda onGnd
         beq !+
-        lda #JUMPV
+        lda liftOn
+        bne !+
+        lda jumpV
         sta vy
         lda #0
         sta onGnd

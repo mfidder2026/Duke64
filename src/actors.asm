@@ -9,7 +9,7 @@
 // =====================================================================
 
 .const NB       = 2             // bullets
-.const NE       = 56            // enemies, all from the level
+.const NE       = 72            // enemies: MAXEN from the level, then 3 shots
 .const HUDY     = 228
 .const HUDX     = 88
 .label HUDSPR   = $7400         // built at the start of each level (play)
@@ -22,6 +22,12 @@
 .const E_CRAWLL = 3             // green wall crawler, its wall on the left (0x3016)
 .const E_CRAWLR = 4             // the same, its wall on the right (0x3017)
 .const E_BOMB   = 5             // bouncing bomb (0x3031): shots do nothing to it
+.const E_SHOT   = 6             // a shot of the wheeled or floating robot (the last 3 places)
+.const E_FLOAT  = 7             // floating robot (0x300b): drifts to Duke, fires; touching it kills it
+.const E_SBOMB  = 8             // spiky bomb (0x3057): touching it hurts and blows it up
+.const E_RABBIT = 9             // purple rabbit (0x303b): walks
+.const E_FIRE   = 10            // fire monster (0x303c): walks, shots do nothing to it
+.const E_FWHEEL = 11            // flame wheel (0x300e): rolls, two hits
 .const MAXHP    = 8
 .const LIVES    = 3
 
@@ -181,6 +187,10 @@ gameInit: {
         sta score+1
         sta score+2
         sta level
+        sta hookOn              // what Duke finds stays his for the game:
+        sta ammoOn              // the hooks, firepower, the boots
+        lda #JUMPV
+        sta jumpV
         lda #LIVES
         sta lives
         rts
@@ -196,6 +206,7 @@ actorsInit: {
         sta boomT
         sta boomBig
         sta keys
+        sta cardOn
         sta letNext
         sta dieT
         sta quit
@@ -231,6 +242,7 @@ actorsInit: {
 !:      sta spY,x
         dex
         bpl !-
+        jsr propsInit
 #if AUTO
         AutoGive()
 #endif
@@ -300,7 +312,8 @@ actorsUpdate: {
         lda dieT
         bne !+
         jsr tileFx
-!:      lda invT
+!:      jsr propsUpdate
+        lda invT
         beq !+
         dec invT
 !:      rts
@@ -328,7 +341,10 @@ fire: {
         bpl !-
 no:     rts
 free:   lda #10
-        sta fireT
+        ldy ammoOn              // more firepower: faster
+        beq !+
+        lda #6
+!:      sta fireT
         lda #1
         sta bAct,x
         lda pyL                 // the gun is 8 pixels below the top of his head
@@ -454,6 +470,8 @@ el:     dec hk
         tay
         lda eT,y
         beq nx
+        cmp #E_SHOT             // his bullets fly through shots
+        beq nx
         sty slot
         tay
         lda eW,y                // x: bullet - enemy + 7 below width + 7
@@ -503,9 +521,12 @@ el:     dec hk
 nx:     jmp en
 hitIt:
         // hit
-        lda eT,y                // the bomb: the shot is gone, the bomb is not
-        cmp #E_BOMB
-        beq !+
+        lda eT,y                // bombs, fire: the shot is gone, they are not
+        tax
+        lda eTough,x
+        ldx eI
+        cmp #0
+        bne !+
         lda #6
         sta eF,y
         lda eHP,y
@@ -630,7 +651,8 @@ boom: {
 enemies: {
         lda #0
         sta candN
-        ldx #NE-1
+        jsr enWindow
+        ldx #NE-1               // the shots, then the window enHi-1 .. enLo
 el:     stx eI
         lda eT,x
         bne !+
@@ -673,21 +695,22 @@ ny:     lda eYL,x               // and camY-48 <= y < camY+200
         lda wL
         cmp #248
         bcc near
-far:    jmp en
+far:    lda eT,x                // a shot far away is gone
+        cmp #E_SHOT
+        bne !+
+        lda #0
+        sta eT,x
+!:      jmp en
 near:   inc eA,x
         lda eF,x
         beq !+
         dec eF,x
-!:      lda eT,x
-        cmp #E_CRAWLL
-        bcs !+
-        jsr robotMove
-        jmp sh
-!:      cmp #E_BOMB
-        beq !+
-        jsr crawlMove
-        jmp sh
-!:      jsr bombMove
+!:      ldy eT,x                // how this kind moves
+        lda moveLo,y
+        sta mv+1
+        lda moveHi,y
+        sta mv+2
+mv:     jsr noMove
 sh:     ldx eI
         lda eT,x
         beq en
@@ -702,8 +725,15 @@ sh:     ldx eI
         sta cand,y
         inc candN
 en:     ldx eI
+        cpx #NE-3
+        bcc wn                  // in the window: the next one down
+        beq ws                  // the last shot: on to the window
         dex
-        bmi assign
+        jmp el
+ws:     ldx enHi
+wn:     cpx enLo
+        beq assign
+        dex
         jmp el
 
         // the sprites: start at a turning place in the list
@@ -751,6 +781,76 @@ kc:     .byte 0
 }
 cand:   .fill 12, 0
 
+// the level's enemies are sorted by x (tools/pclevel.py): only those from
+// enLo to enHi-1, between camX-160 and camX+480, are looked at. They move
+// only near the camera, so the order stays about right.
+enWindow: {
+        lda camXL               // wL/wH = camX - 160, at least 0
+        sec
+        sbc #160
+        sta wL
+        lda camXH
+        sbc #0
+        sta wH
+        bcs lo1
+        lda #0
+        sta wL
+        sta wH
+lo1:    ldx enLo                // up while the first is left of it
+        cpx hNEn
+        bcs lo2
+        lda eXL,x
+        cmp wL
+        lda eXH,x
+        sbc wH
+        bcs lo2
+        inc enLo
+        jmp lo1
+lo2:    ldx enLo                // down while the one before is not
+        beq hi0
+        lda eXL-1,x
+        cmp wL
+        lda eXH-1,x
+        sbc wH
+        bcc hi0
+        dec enLo
+        jmp lo2
+hi0:    lda camXL               // wL/wH = camX + 480
+        clc
+        adc #<480
+        sta wL
+        lda camXH
+        adc #>480
+        sta wH
+hi1:    ldx enHi
+        cpx hNEn
+        bcs hi2
+        lda eXL,x
+        cmp wL
+        lda eXH,x
+        sbc wH
+        bcs hi2
+        inc enHi
+        jmp hi1
+hi2:    ldx enHi
+        beq ok
+        lda eXL-1,x
+        cmp wL
+        lda eXH-1,x
+        sbc wH
+        bcc ok
+        dec enHi
+        jmp hi2
+ok:     lda enHi
+        cmp enLo
+        bcs !+
+        lda enLo
+        sta enHi
+!:      rts
+}
+enLo:   .byte 0
+enHi:   .byte 0
+
 // aX, aY, aP, aC, aM for enemy X
 enemyLook: {
         ldy eT,x
@@ -784,7 +884,13 @@ enemyLook: {
         ldy eT,x
         lda eAnim,y
         beq set                 // 0: four frames in a row
-        cmp #2
+        cmp #4
+        bne !+
+        lda lkF                 // 4: two in a row
+        and #1
+        sta lkF
+        jmp set
+!:      cmp #2
         beq rev
         bcs one
         lda lkF                 // 1: two frames per direction
@@ -814,11 +920,11 @@ lkF:    .byte 0
 
 // a robot walks along the floor and turns at walls and edges. The small
 // one 7 of 8 frames (pc: 8 pixels every third of 16 steps a second), the
-// wheeled one every frame and every fourth twice (pc: 4 pixels a step)
+// fast ones (eFast) every frame and every fourth twice (pc: 4 pixels a step)
 robotMove: {
-        lda eT,x
-        cmp #E_WHEEL
-        beq wheel
+        ldy eT,x
+        lda eFast,y
+        bne wheel
         lda eA,x
         and #7
         bne step
@@ -881,7 +987,11 @@ chk:    jsr cellOf
 turn:   lda eD,x
         eor #1
         sta eD,x
-        rts
+        lda eT,x                // the wheeled robot fires where it turns to
+        cmp #E_WHEEL
+        bne !+
+        jmp fireShot
+!:      rts
 go:     lda eD,x
         bne !+
         inc eXL,x
@@ -1003,6 +1113,144 @@ bombMove: {
 }
 bounceT: .fill 48, round(4*24*(i/48)*(1-i/48))
 
+// a shot flies straight (pc: 8 pixels a step; here 3 a frame) until a wall
+shotMove: {
+        lda eD,x
+        bne lf
+        lda eXL,x
+        clc
+        adc #3
+        sta eXL,x
+        bcc chk
+        inc eXH,x
+        bcs chk
+lf:     lda eXL,x
+        sec
+        sbc #3
+        sta eXL,x
+        bcs chk
+        dec eXH,x
+chk:    lda eXL,x               // its middle in a wall?
+        clc
+        adc #EN_SHOT_W/2
+        sta wL
+        lda eXH,x
+        adc #0
+        sta wH
+        jsr cellOf
+        sta tx
+        ldx eI
+        lda eYL,x
+        clc
+        adc #EN_SHOT_H/2
+        sta wL
+        lda eYH,x
+        adc #0
+        sta wH
+        jsr cellOf
+        sta ty
+        jsr kindAt
+        ldx eI
+        cmp #S_SOLID
+        bne !+
+        lda #0
+        sta eT,x
+!:      rts
+}
+
+// enemy X fires a shot in its direction, from one of the last 3 places
+fireShot: {
+        ldy eT,x
+        lda eW,y
+        sta fsW
+        ldy #NE-1
+!:      lda eT,y
+        beq free
+        dey
+        cpy #NE-3
+        bcs !-
+        rts
+free:   lda #E_SHOT
+        sta eT,y
+        lda eD,x
+        sta eD,y
+        bne lf
+        lda eXL,x
+        clc
+        adc fsW
+        sta eXL,y
+        lda eXH,x
+        adc #0
+        sta eXH,y
+        jmp yy
+lf:     lda eXL,x
+        sec
+        sbc #EN_SHOT_W
+        sta eXL,y
+        lda eXH,x
+        sbc #0
+        sta eXH,y
+yy:     lda eYL,x
+        clc
+        adc #2
+        sta eYL,y
+        lda eYH,x
+        adc #0
+        sta eYH,y
+        lda #0
+        sta eF,y
+        sta eA,y
+        lda #1
+        sta eHP,y
+        rts
+fsW:    .byte 0
+}
+
+noMove: rts
+
+// the floating robot drifts to Duke's x (a pixel every other frame; pc: 8
+// every 4th step), bobs, and fires every 64 frames
+floatMove: {
+        lda eA,x
+        and #1
+        bne bob
+        lda eXL,x
+        cmp pxL
+        lda eXH,x
+        sbc pxH
+        bcs lf
+        inc eXL,x
+        bne !+
+        inc eXH,x
+!:      lda #0
+        sta eD,x
+        beq bob
+lf:     lda eXL,x
+        bne !+
+        dec eXH,x
+!:      dec eXL,x
+        lda #1
+        sta eD,x
+bob:    lda eA,x
+        lsr
+        lsr
+        and #15
+        tay
+        lda floatT,y
+        clc
+        adc eBY,x
+        sta eYL,x
+        lda eBYH,x
+        adc #0
+        sta eYH,x
+        lda eA,x
+        and #63
+        bne !+
+        jmp fireShot
+!:      rts
+}
+floatT: .fill 16, round(2+2*sin(toRadians(i*360/16)))
+
 // does enemy X touch Duke? then he is hurt
 touch: {
         lda dieT
@@ -1050,7 +1298,20 @@ touch: {
         lda wL
         cmp tmp
         bcs no
+        lda eT,x                // a shot is gone
+        cmp #E_SHOT
+        beq gone
+        cmp #E_FLOAT            // the floating robot and the bomb blow up
+        beq blow
+        cmp #E_SBOMB
+        bne !+
+blow:   txa
+        tay
+        jsr killEnemy
         jmp hurt
+gone:   lda #0
+        sta eT,x
+!:      jmp hurt
 no:     rts
 }
 
@@ -1071,28 +1332,39 @@ fxAt: {
         bne !+
         rts
 !:      cmp #FX_EXIT
-        bcc pick
-        bne !+
+        bcs !+
+        jmp pick
+!:      bne !+
         lda #1                  // the exit
         sta quit
         rts
 !:      cmp #FX_HURT
         bne !+
         jmp hurt
-!:      cmp #FX_LOCKR
-        bne no
-        lda keys                // the red lock: up, with the red key
-        and #1
+!:      cmp #FX_LOCKR           // a lock: up, with its key (bit lock-FX_LOCKR)
+        bcc no
+        cmp #FX_LOCKM+1
+        bcs other
+        sec
+        sbc #FX_LOCKR
+        sta fxC
+        tay
+        lda bitT,y
+        and keys
         beq no
         lda pressed
-        and #$01
+        and #J_UP
         beq no
         lda lvAfter,x           // the lock goes dark ...
         jsr setTile
-        lda keys
-        and #$fe
+        ldy fxC
+        lda bitT,y
+        eor #$ff
+        and keys
         sta keys
-        lda #FX_DOORR           // ... and every red door opens
+        lda fxC                 // ... and every door of its colour opens
+        clc
+        adc #FX_DOORR
         jsr openAll
         lda #SFX_DOOR
         jsr sfx
@@ -1100,6 +1372,28 @@ fxAt: {
         ldx #$10
         jmp addScore
 no:     rts
+other:  cmp #FX_SLOT            // the card slot: up, with the access card
+        bne !+
+        lda cardOn
+        beq no
+        lda pressed
+        and #J_UP
+        beq no
+        lda lvAfter,x
+        jsr setTile
+        lda #0
+        sta cardOn
+        lda #FX_FFIELD          // the standing force fields go off
+        jsr openAll
+        lda #SFX_DOOR
+        jsr sfx
+        jmp hudBuild
+!:      cmp #FX_TELE            // a teleporter: a new press of up
+        bne no
+        lda newPress
+        and #J_UP
+        beq no
+        jmp teleport
 
 pick:   sta pickFx              // a pickup: it becomes its after tile
         lda lvAfter,x
@@ -1107,16 +1401,40 @@ pick:   sta pickFx              // a pickup: it becomes its after tile
         ldy pickFx
         lda #SFX_PICK
         cpy #FX_KEYR
-        bne !+
+        bcc !+
+        cpy #FX_KEYM+1
+        bcs !+
         lda #SFX_KEY
 !:      jsr sfx
         ldy pickFx
-        cpy #FX_KEYR
-        bne !+
-        lda keys
-        ora #1
+        cpy #FX_KEYR            // a key: its bit
+        bcc !+
+        cpy #FX_KEYM+1
+        bcs !+
+        lda bitT-FX_KEYR,y
+        ora keys
         sta keys
         jmp score
+!:      cpy #FX_CARD
+        bne !+
+        lda #1
+        sta cardOn
+        bne score
+!:      cpy #FX_BOOTS           // jump boots: higher jumps (player.asm)
+        bne !+
+        lda #JUMPVB
+        sta jumpV
+        bne score
+!:      cpy #FX_HOOK
+        bne !+
+        lda #1
+        sta hookOn
+        bne score
+!:      cpy #FX_AMMO            // more firepower: faster fire
+        bne !+
+        lda #1
+        sta ammoOn
+        bne score
 !:      cpy #FX_SODA
         beq heal
         cpy #FX_TURKEY
@@ -1135,6 +1453,8 @@ heal:   lda health
         beq big
         cpy #FX_LETD
         bcc score
+        cpy #FX_LETE+1
+        bcs score
         tya                     // a letter: D U K E in this order, 10000
         sec
         sbc #FX_LETD
@@ -1170,12 +1490,86 @@ score:  ldy pickFx
         jmp addScore
 !:      jmp hudBuild
 pickFx: .byte 0
+fxC:    .byte 0
+}
+keyLet: .byte $12, $07, $02, $0d        // R G B M
+cardOn: .byte 0                 // the access card
+hookOn: .byte 0                 // the grappling hooks
+ammoOn: .byte 0                 // more firepower
+
+// the teleporter Duke stands in sends him to the other one (header hTele)
+teleport: {
+        ldx #0                  // which one: the nearer of the two
+        lda hTele
+        sec
+        sbc tx
+        bcs !+
+        eor #$ff
+        adc #1
+!:      cmp #3
+        bcs one
+        lda hTele+1
+        sec
+        sbc ty
+        bcs !+
+        eor #$ff
+        adc #1
+!:      cmp #3
+        bcc two                 // he is at the first: to the second
+one:    ldx #0                  // at the second: to the first
+        beq go
+two:    ldx #2
+go:     lda hTele,x
+        cmp #255
+        beq no
+        sta wL                  // x = cell*16 + 3
+        lda #0
+        asl wL
+        rol
+        asl wL
+        rol
+        asl wL
+        rol
+        asl wL
+        rol
+        sta pxH
+        lda wL
+        ora #3
+        sta pxL
+        lda hTele+1,x           // y = (cell+1)*16 - PH
+        clc
+        adc #1
+        sta wL
+        lda #0
+        asl wL
+        rol
+        asl wL
+        rol
+        asl wL
+        rol
+        asl wL
+        rol
+        sta pyH
+        lda wL
+        sec
+        sbc #PH
+        sta pyL
+        bcs !+
+        dec pyH
+!:      jsr syncPyS
+        lda #0
+        sta vy
+        lda #SFX_KEY
+        jsr sfx
+        jmp jumpCam
+no:     rts
 }
 letNext: .byte 0                // the next letter of D U K E
-// points of the pickups, hundreds in BCD (re-Duke, behaviour.js)
-fxPts:  .byte 0, $01, $02, $50, $20, 0, $01, $10, $10, 0, 0, 0, 0, 0
+// points of the pickups, hundreds in BCD (re-Duke, behaviour.js), in the FX_ order
+//               none fball soda flop joy  phase turk mol  keyR keyG keyB keyM D  U  K  E  ball card boot hook ammo
+fxPts:  .byte    0,   $01,  $02, $50, $20, 0,    $01, $10, $10, $10, $10, $10, 0, 0, 0, 0, 0,  $10, $10, $10, $10
 phasePts: .byte $01, $05, $20, $50
-.errorif FX_BALLOON != 13 || FX_PHASE != 5, "fxPts follows the FX_ order of tools/pclevel.py"
+.errorif FX_AMMO != 20 || FX_PHASE != 5 || FX_EXIT != 21, "fxPts follows the FX_ order of tools/pclevel.py"
 
 // a box, camera or balloon is hit: it becomes tile A (X = the tile, at tx, ty)
 shootTile: {
@@ -1186,10 +1580,90 @@ shootTile: {
         lda #$00                // a camera: 100
         ldx #$01
         jsr addScore
+!:      cmp #FX_ROCKET          // a rocket goes off
+        bne !+
+        pla
+        jmp rocketGo
 !:      pla
-        jsr setTile
-        lda #SFX_HIT
+        jsr setTile             // keeps tx, ty
+        ldy ty                  // dynamite: the fuse begins to burn
+        lda mapLo,y
+        ora tx
+        sta mapP
+        lda mapHi,y
+        sta mapP+1
+        ldy #0
+        lda (mapP),y
+        tax
+        lda lvFx,x
+        cmp #FX_DYNA
+        bne !+
+        jsr dyStart
+!:      lda #SFX_HIT
         jmp sfx
+}
+
+// a rocket was shot at tx, ty (pc: it burns, flies off and punches holes):
+// its cells and fins go, the cell under it and the first solid one above
+// it (up to 8 rows) open
+rocketGo: {
+!:      inc ty                  // down to its lowest cell
+        jsr kindAt
+        lda lvFx,x
+        cmp #FX_ROCKET
+        beq !-
+        dec ty
+        lda ty
+        sta rkY
+        ldx #3                  // its three cells
+!:      stx rkN
+        jsr kindAt
+        lda lvShot,x
+        jsr setTile
+        dec ty
+        ldx rkN
+        dex
+        bne !-
+        lda rkY                 // the fins
+        sta ty
+        dec tx
+        jsr kindAt
+        lda lvAfter,x
+        jsr setTile
+        inc tx
+        inc tx
+        jsr kindAt
+        lda lvAfter,x
+        jsr setTile
+        dec tx
+        inc ty                  // the cell under it
+        lda #0                  // T_SKY, the empty tile
+        jsr setTile
+        lda rkY                 // the first solid cell above
+        sec
+        sbc #3
+        sta ty
+        ldx #8
+!:      stx rkN
+        lda ty
+        bmi done
+        jsr kindAt
+        cmp #S_SOLID
+        beq hit
+        dec ty
+        ldx rkN
+        dex
+        bne !-
+        beq done
+hit:    lda #0                  // T_SKY
+        jsr setTile
+done:   lda #$00                // 200
+        ldx #$02
+        jsr addScore
+        lda #SFX_BIG
+        jmp sfx
+rkY:    .byte 0
+rkN:    .byte 0
 }
 
 // Duke loses one health point (not while he still blinks from the last one)
@@ -1262,7 +1736,7 @@ dieStep: {
 
 // ---------------------------------------------------------------------
 // HUD: 2 lines of 24 characters in the 8 sprites under the playfield
-//  0-5 score  7-8 lives  21-23 keys
+//  0-5 score  7-8 lives  17 the access card  19-23 keys
 //  line 2: the level's name and Duke's health
 hudText: .fill 48, 0
 
@@ -1287,16 +1761,22 @@ hudBuild: {
         lda keys
         beq !+
         lda #G_KEY
-        sta hudText+21
-!:      lda keys
-        lsr
-        bcc !+
-        lda #$12                // R
-        sta hudText+22
+        sta hudText+19
+!:      ldx #0                  // R G B M in 20-23, the card: C in 17
+        lda keys
 !:      lsr
-        bcc !+
-        lda #$02                // B
-        sta hudText+23
+        bcc nk
+        pha
+        lda keyLet,x
+        sta hudText+20,x
+        pla
+nk:     inx
+        cpx #4
+        bne !-
+        lda cardOn
+        beq !+
+        lda #$03                // C
+        sta hudText+17
 !:      ldx level               // line 2: the level's name
         lda lvNameLo,x
         sta mapP
@@ -1381,26 +1861,46 @@ hudDstL: .fill 48, <(HUDSPR + floor(mod(i,24)/3)*64 + mod(mod(i,24),3) + (i<24 ?
 hudDstH: .fill 48, >(HUDSPR + floor(mod(i,24)/3)*64 + mod(mod(i,24),3) + (i<24 ? 0 : 33))
 
 // ---------------------------------------------------------------------
-// per enemy type (0 none, robot, wheeled robot, crawler left, crawler
-// right, bomb): the hitbox in the sprite (src/gen/enemies.asm), colour,
-// frames, hits, points (re-Duke: 100, 2500, 100, 100, none)
-eW:     .byte 0, EN_ROBOT_W, EN_WHEEL_W, EN_CRAWLL_W, EN_CRAWLR_W, EN_BOMB_W
-eH:     .byte 0, EN_ROBOT_H, EN_WHEEL_H, EN_CRAWLL_H, EN_CRAWLR_H, EN_BOMB_H
-eOX:    .byte 0, EN_ROBOT_OX, EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX
-eOY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY
-eCol:   .byte 0, EN_ROBOT_COL, EN_WHEEL_COL, EN_CRAWLL_COL, EN_CRAWLR_COL, EN_BOMB_COL
+// per enemy type: 0 none, 1 robot, 2 wheeled robot, 3 crawler (wall left),
+// 4 crawler (wall right), 5 bouncing bomb, 6 shot, 7 floating robot,
+// 8 spiky bomb, 9 rabbit, 10 fire monster, 11 flame wheel. The hitbox in
+// the sprite (src/gen/enemies.asm), colour, first frame, how the frames
+// go (enemyLook), hits, points (re-Duke), speed, how it moves.
+eW:     .byte 0, EN_ROBOT_W, EN_WHEEL_W, EN_CRAWLL_W, EN_CRAWLR_W, EN_BOMB_W, EN_SHOT_W
+        .byte EN_FLOAT_W, EN_BOMB_W, EN_RABBIT_W, EN_FIRE_W, EN_FWHEEL_W
+eH:     .byte 0, EN_ROBOT_H, EN_WHEEL_H, EN_CRAWLL_H, EN_CRAWLR_H, EN_BOMB_H, EN_SHOT_H
+        .byte EN_FLOAT_H, EN_BOMB_H, EN_RABBIT_H, EN_FIRE_H, EN_FWHEEL_H
+eOX:    .byte 0, EN_ROBOT_OX, EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, EN_SHOT_OX
+        .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, EN_FWHEEL_OX
+eOY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, EN_SHOT_OY
+        .byte EN_FLOAT_OY, EN_BOMB_OY, EN_RABBIT_OY, EN_FIRE_OY, EN_FWHEEL_OY
+eCol:   .byte 0, EN_ROBOT_COL, EN_WHEEL_COL, EN_CRAWLL_COL, EN_CRAWLR_COL, EN_BOMB_COL, EN_SHOT_COL
+        .byte EN_FLOAT_COL, EN_BOMB_COL, EN_RABBIT_COL, EN_FIRE_COL, EN_FWHEEL_COL
 eFrm:   .byte 0, SPRPTR+F_EN+EN_F_ROBOT, SPRPTR+F_EN+EN_F_WHEEL, SPRPTR+F_EN+EN_F_CRAWLL
-        .byte SPRPTR+F_EN+EN_F_CRAWLR, SPRPTR+F_EN+EN_F_BOMB
-eAnim:  .byte 0, 0, 1, 2, 2, 3  // enemyLook: 4 in a row, 2 per direction, backwards down, 1
-eMaxHP: .byte 0, 1, 2, 1, 1, 255
-ptsLo:  .byte 0, $00, $00, $00, $00, $00
-ptsHi:  .byte 0, $01, $25, $01, $01, $00
+        .byte SPRPTR+F_EN+EN_F_CRAWLR, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_SHOT
+        .byte SPRPTR+F_EN+EN_F_FLOAT, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_RABBIT
+        .byte SPRPTR+F_EN+EN_F_FIRE, SPRPTR+F_EN+EN_F_FWHEEL
+// enemyLook: 0 four in a row, 1 two per direction, 2 four (backwards going
+// down), 3 one, 4 two in a row
+eAnim:  .byte 0, 0, 1, 2, 2, 3, 4, 4, 3, 4, 4, 4
+eMaxHP: .byte 0, 1, 2, 1, 1, 255, 1, 1, 255, 1, 255, 2
+eTough: .byte 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0       // a shot does nothing to it
+eFast:  .byte 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1       // robotMove: the fast pace
+ptsLo:  .byte 0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+ptsHi:  .byte 0, $01, $25, $01, $01, $00, $00, $02, $00, $02, $00, $50
+moveLo: .byte <noMove, <robotMove, <robotMove, <crawlMove, <crawlMove, <bombMove, <shotMove
+        .byte <floatMove, <noMove, <robotMove, <robotMove, <robotMove
+moveHi: .byte >noMove, >robotMove, >robotMove, >crawlMove, >crawlMove, >bombMove, >shotMove
+        .byte >floatMove, >noMove, >robotMove, >robotMove, >robotMove
 // where the hitbox starts in the pc cell the enemy stands in (levelLoad):
-// the sprite in the cell's top left corner, the wheeled robot (32 pixels
-// on the pc, 24 here) 4 pixels in
-eSX:    .byte 0, EN_ROBOT_OX, 4+EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX
-eSY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY
-
+// the sprite in the cell's top left corner; the wheeled robot and the
+// flame wheel (32 pixels on the pc, 24 here) 4 pixels in; the ones of two
+// rows (21 sprite lines for 32 pc lines) stand on the floor: 11 lower
+eSX:    .byte 0, EN_ROBOT_OX, 4+EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, 0
+        .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, 4+EN_FWHEEL_OX
+eSY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, 0
+        .byte EN_FLOAT_OY, EN_BOMB_OY, 11+EN_RABBIT_OY, 11+EN_FIRE_OY, 11+EN_FWHEEL_OY
+.errorif E_FWHEEL != 11, "the per-type tables have 12 entries"
 
 bAct:   .fill NB, 0
 bXL:    .fill NB, 0

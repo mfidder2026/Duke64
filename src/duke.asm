@@ -11,11 +11,12 @@
 //  rebuilt in the next frame, ahead of the raster beam.
 //
 //  Memory (the build stops when a block runs over its limit):
-//    $0400-$07ff  map rows (not seen by the VIC in bank 1)
+//    $0400-$07ff  the level's moving characters (LVANIM; the VIC in bank 1
+//                 does not see it)
 //    $080d-$3fff  code
 //    $4000-$5fff  VIC bank 1, loaded with the program: the level's
 //                 charset, screens SCR0/SCR1, Duke, enemies,
-//                 jeans; $5f00-$5fff map rows
+//                 jeans, $5f00: the bullet and the explosion
 //    $6000-$7fff  VIC bank 1, built while running (the title picture's
 //                 bitmap lands here too): map rows, HUD font ($7200) and
 //                 sprites ($7400), the text font ($7800, map rows while
@@ -45,16 +46,15 @@
 .label SCR1     = $4c00
 .label PIC      = $6000         // a picture's bitmap (title, faces): over the map rows
 .label IOMAP    = $d000         // the level's packed map, under the I/O
-.label HIROWS   = $f600         // map rows under the KERNAL, after the title
+.label LVTAB    = $e000         // the level's tables (TABSIZE bytes), over the title
+.label LVANIM   = $0400         // its moving characters (MAXSLOT*32 bytes)
+.label HIROWS   = $eb80         // map rows under the KERNAL, after LVTAB
 // the 128-byte slots for map rows, in the order they are filled (the text
 // font last: fontInit rebuilds it after a level)
 .var rowSlots = List()
 .for (var a=$6000; a<$7200; a=a+$80) .eval rowSlots.add(a)
 .for (var a=$7600; a<$7800; a=a+$80) .eval rowSlots.add(a)
 .for (var a=HIROWS; a<$ff80; a=a+$80) .eval rowSlots.add(a)
-.for (var a=$0400; a<$0800; a=a+$80) .eval rowSlots.add(a)
-.eval rowSlots.add($5f00)
-.eval rowSlots.add($5f80)
 .for (var a=$7800; a<$8000; a=a+$80) .eval rowSlots.add(a)
 
 // zero page
@@ -103,7 +103,22 @@
 #endif
 }
 
-#import "gen/level1_def.asm"
+#import "gen/fx.asm"
+// the level's tables, unpacked from its file by levelFile (src/disk.asm)
+.label lvCol    = LVTAB+TB_COL  // colour RAM value per character
+.label lvTL     = LVTAB+TB_TL   // the characters of each tile (top left, ...)
+.label lvTR     = LVTAB+TB_TR
+.label lvBL     = LVTAB+TB_BL
+.label lvBR     = LVTAB+TB_BR
+.label lvKind   = LVTAB+TB_KIND // 0 air, 1 solid
+.label lvFx     = LVTAB+TB_FX   // what touching it does (FX_)
+.label lvShot   = LVTAB+TB_SHOT // what it becomes when shot (255: nothing)
+.label lvAfter  = LVTAB+TB_AFTER // what it becomes when taken or opened
+.label lvRowIx  = LVTAB+TB_ROWIX // per map row its stored row, 255 = empty
+.label lvEn     = LVTAB+TB_EN   // the enemies (levelLoad)
+.label lvLiftX  = LVTAB+TB_LIFTX
+.label lvLiftY  = LVTAB+TB_LIFTY
+.label lvFlame  = LVTAB+TB_FLAME
 #import "soundids.asm"
 #import "zp.asm"
 #import "sprites.asm"
@@ -122,6 +137,11 @@ start: {
         txs
         lda #$35                // RAM, I/O, no BASIC or KERNAL
         sta $01
+        lda $ba                 // the drive the game was loaded from
+        cmp #8
+        bcs !+
+        lda #8
+!:      sta loadDev
         jsr hiCopy              // before anything writes $6000-$7fff
         lda #$7f
         sta $dc0d
@@ -186,9 +206,8 @@ ntscCheck: {
 pal:    rts
 }
 
-// copy the blocks that run at $e000 (under the KERNAL: the title) and
-// $d000 (under the I/O: the packed map) from where the program loaded
-// them ($6000); whole pages, see the checks at hiEnd and ioEnd
+// copy the block that runs at $e000 (under the KERNAL: the title) from
+// where the program loaded it ($6000); whole pages, see the check at hiEnd
 hiCopy: {
         lda #<hiLoad
         ldx #>hiLoad
@@ -196,19 +215,7 @@ hiCopy: {
         jsr pages
         lda #>[hiEnd-hiRun+$ff]
         sta cnt
-        jsr copy
-        lda #<ioLoad
-        ldx #>ioLoad
-        ldy #>ioRun
-        jsr pages
-        lda #>[ioEnd-ioRun+$ff]
-        sta cnt
-        lda #$34                // all RAM: the I/O is not in the way
-        sta $01
-        jsr copy
-        lda #$35
-        sta $01
-        rts
+        jmp copy
 pages:  sta mapP
         stx mapP+1
         sty dst+1
@@ -231,6 +238,7 @@ copy:   ldx cnt
 // ---------------------------------------------------------------------
 // play the level in `level` until Duke reaches the exit or the game is over
 play: {
+        jsr levelFile           // from the disk (src/disk.asm)
         sei
         lda #0
         sta $d011
@@ -356,6 +364,7 @@ dt_halt: jmp dt_halt
         bne !+                  // with a coarse step
         jsr hudStep
         jsr animStep
+        jsr flameTiles
 !:      jsr calcRegs
 #if TIMING
         lda #0
@@ -1073,30 +1082,36 @@ rowLo:  .fill NROWS, <(i*40)
 rowHi:  .fill NROWS, >(i*40)
 
 .errorif * > CHARSET, "the code runs into the charset: $" + toHexString(*)
+.errorif LVANIM + MAXSLOT*32 > $0800, "LVANIM runs into the program"
 
-*=CHARSET "Charset"
-        LvCharset()
+// CHARSET ($4000-$47ff): the level's characters, from its file
 
 *=SPRITES "Sprites"
         Sprites()
 *=SPRITES+$400 "Enemy sprites"
         EnemySprites()
-.errorif * > JEANS, "the enemy sprites run into the jeans"
+.errorif * > JEANS, "the enemy sprites run into the jeans: $" + toHexString(*)
 *=JEANS "Duke jeans"
         Jeans()
-.errorif * > $5f00, "the jeans run into the map rows at $5f00"
+.errorif * > $5f00, "the jeans run into the bullet at $5f00"
+*=$5f00 "Bullet and explosion"
+        ShotSprites()
+.errorif * > $6000, "the bullet and explosion run into $6000"
 
 *=$8000 "More code and data"
 #import "levels.asm"
 #import "level.asm"
+#import "props.asm"
+#import "disk.asm"
 #import "screens.asm"
 #import "sound.asm"
 .errorif * > $d000, "code and data run into the I/O area: $" + toHexString(*)
+.errorif LVTAB + TABSIZE > HIROWS, "LVTAB runs into the map rows at HIROWS"
 
-// loaded at $6000 with the program, run at $e000 and $d000: hiCopy moves
-// them up before $6000-$7fff is used. Copied in whole pages: the title
-// must end below the map rows at HIROWS, the map below $e000.
-*=BANKFIX "High blocks (copied to $e000 and $d000)"
+// loaded at $6000 with the program, run at $e000: hiCopy moves it up
+// before $6000-$7fff is used. Copied in whole pages: the title must end
+// below the map rows at HIROWS.
+*=BANKFIX "High block (copied to $e000)"
 hiLoad:
 .pseudopc $e000 {
 hiRun:
@@ -1104,12 +1119,5 @@ klaTitle:
         .fill klaBin.getSize(), klaBin.get(i)
 hiEnd:
 }
-.errorif $e000 + ((hiEnd-hiRun+$ff)>>8)*$100 > HIROWS, "the title (whole pages) runs into the map rows at HIROWS: $" + toHexString(hiEnd)
-ioLoad:
-.pseudopc IOMAP {
-ioRun:
-        LvMapZ()
-ioEnd:
-}
-.errorif ioEnd > $e000, "the packed map runs out of the RAM under the I/O"
-.errorif * > $8000, "the high blocks' load image runs into $8000"
+.errorif hiEnd > $ff00, "the title (whole pages) runs into the vectors: $" + toHexString(hiEnd)
+.errorif * > $8000, "the high block's load image runs into $8000"

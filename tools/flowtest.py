@@ -27,6 +27,9 @@ from c64run import Monitor, free_port  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRG = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "build", "duke.prg"))
 OUT = os.path.join(ROOT, "build", "flow")
+# the levels and the title come from the disk (tools/mkdisk.py): it is in drive 8, the program
+# itself is put straight into memory
+DISK = os.environ.get("DISK", os.path.join(ROOT, "build", "duke.d64"))
 VS = os.path.join(os.path.dirname(PRG), "duke.vs")
 
 
@@ -53,7 +56,8 @@ class C64:
         self.log = open(os.path.join(OUT, "vice.log"), "w")
         self.vice = subprocess.Popen(
             [c64run.VICE, "-default", "+sound", "-warp", "-logfile", os.path.join(OUT, "vicelog.txt"),
-             "-remotemonitor", "-remotemonitoraddress", f"ip4://127.0.0.1:{port}", "-autostart", PRG],
+             "-remotemonitor", "-remotemonitoraddress", f"ip4://127.0.0.1:{port}",
+             "-8", DISK, "-autostartprgmode", "1", "-autostart", PRG],
             stdout=self.log, stderr=self.log, start_new_session=True)
         # the watchdog outlives this script if it is killed
         subprocess.Popen(["/bin/sh", "-c", f"sleep 300; kill -9 -{self.vice.pid} 2>/dev/null"],
