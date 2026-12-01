@@ -10,6 +10,7 @@
 // =====================================================================
 
 .label TFONT    = $7800
+.const BANDL    = 51 + 23*8     // title: first raster line of the hires band (row 23)
 
 .encoding "screencode_upper"
 
@@ -100,6 +101,7 @@ textMode: {
         sta picMode             // the text screens own the VIC registers
         sta boxTop              // no box, no text sprites
         sta talkSpr
+        sta titleOn
         lda #$08                // hires characters
         sta txD016
         lda #<irqText
@@ -155,7 +157,21 @@ irqText: {
         lda #>irqBoxIn
         sta $ffff
         jmp snd
-pic:    lda talkSpr             // a speech: the first row of text sprites
+pic:    lda titleOn             // the title: multicolor again under the
+        beq pic2                // picture, then irqTitle for the band
+        lda #LFRAME
+!:      cmp $d012
+        beq !-
+        lda #$d8
+        sta $d016
+        lda #BANDL-2
+        sta $d012
+        lda #<irqTitle
+        sta $fffe
+        lda #>irqTitle
+        sta $ffff
+        jmp snd
+pic2:   lda talkSpr             // a speech: the first row of text sprites
         beq snd
         jsr sprRow0
 snd:    jsr soundTick
@@ -230,6 +246,7 @@ txD016: .byte $08                // $d016 of text screens ($18: box screens)
 boxTop: .byte 0                  // raster lines of a box screen's border rows (talk.asm)
 boxBot: .byte 0
 talkSpr: .byte 0                 // a speech shows its text sprites
+titleOn: .byte 0                 // the title screen: irqTitle makes rows 23-24 hires
 
 // A != 0 while any key or the fire button is held down
 keyHeld: {
@@ -237,13 +254,33 @@ keyHeld: {
         and #$10                // fire
         eor #$10
         sta hRes
-        lda #0                  // all columns at once
+        lda #$90                // all columns but 4 and 7 at once
         sta $dc01
         nop
         nop
         lda $dc00
         eor #$ff
         and joyIdle
+        ora hRes
+        sta hRes
+        lda #$ef                // column 4 without right SHIFT
+        sta $dc01
+        nop
+        nop
+        lda $dc00
+        eor #$ff
+        and joyIdle
+        and #$bf
+        ora hRes
+        sta hRes
+        lda #$7f                // column 7 without left SHIFT: SHIFT LOCK
+        sta $dc01               // (Caps Lock in VICE on a Mac) is not a key
+        nop                     // that is held, or the menus would wait
+        nop                     // for it forever
+        lda $dc00
+        eor #$ff
+        and joyIdle
+        and #$fd
         ora hRes
         sta hRes
         lda #$ff
@@ -647,6 +684,7 @@ play:   lda #<klaTitle
         lda #>klaTitle
         sta klaSrc+1
         jsr klaDecode           // bitmap, screen, colours and $d021
+        jsr titleSprites        // sharp letters: the band and the sign
         lda #$28                // bitmap $6000, screen $4800
         sta $d018
         lda #$d8                // multicolor
@@ -656,6 +694,8 @@ play:   lda #<klaTitle
         jsr waitKey
         sta tpKey               // the key, for titleScreen (F1)
         lda #0
+        sta titleOn
+        sta $d015
         sta picMode
         jsr fontInit            // the bitmap stood where the fonts live
         lda tpKey
@@ -744,6 +784,89 @@ kA1:    inc klaGot
 kA2:    rts
 kAdv2:  jsr kAdv1
         jmp kAdv1
+}
+
+// The title picture (tools/titel_c64.py) is multicolor down to row 22
+// and hires in rows 23-24, where the band "EPISODE ONE: SHRAPNEL CITY"
+// needs the full 320 pixels. irqText (line LFRAME, under the picture)
+// sets multicolor and calls irqTitle at BANDL-2; that waits for line
+// BANDL-1 and switches to hires at its very end, in the border before
+// the first line of row 23 (a bad line, where the CPU would be stopped).
+//   wait: cmp $d012 reads at its 4th cycle, so the loop leaves at cycle
+//   0-6 of line BANDL-1, +2 bne, +2 ldx, +49 for x = 10, +2 lda, +4 sta:
+//   the write lands at cycle 59-65, after the last pixel (cycle ~55) and
+//   before the next line's first one (~16). No sprite on these lines.
+irqTitle: {
+        pha
+        txa
+        pha
+        asl $d019
+        lda #BANDL-1
+!:      cmp $d012
+        bne !-
+        ldx #10
+!:      dex
+        bne !-
+        lda #$c8                // hires bitmap
+        sta $d016
+        lda #<irqText
+        sta $fffe
+        lda #>irqText
+        sta $ffff
+        lda #LFRAME
+        sta $d012
+        pla
+        tax
+        pla
+        rti
+}
+
+#import "gen/titel_spr.asm"
+
+// the 8 hires sprites of the title (src/gen/titel_spr.asm): the yellow
+// frame of the band (0-4, double width), the letters of the sign PRESS
+// F1 FOR HELP (5-6 black, 7 green). Their data go to SCR1, unused here.
+titleSprites: {
+        ldx #0
+!:      lda tspData,x
+        sta SCR1,x
+        lda tspData+$100,x
+        sta SCR1+$100,x
+        inx
+        bne !-
+        ldx #7
+!:      txa
+        clc
+        adc #(SCR1-$4000)/64
+        sta SCR0+$3f8,x
+        lda tspCol,x
+        sta $d027,x
+        dex
+        bpl !-
+        ldx #0
+        ldy #0
+!:      lda tspX,x
+        sta $d000,y
+        lda tspY,x
+        sta $d001,y
+        iny
+        iny
+        inx
+        cpx #8
+        bne !-
+        lda #TSP_MSB
+        sta $d010
+        lda #TSP_WIDE
+        sta $d01d
+        lda #0
+        sta $d01c               // hires
+        sta $d017
+        sta $d01b               // in front of the picture
+        lda #$ff
+        sta $d015
+        lda #1
+        sta titleOn             // irqText starts the band
+        rts
 }
 
 // the original main menu; on the C64 there is no save, no demo and no
@@ -869,7 +992,7 @@ splashText:
 
 // the packed title picture (tools/kla_pack.py); klaTitle itself sits in the
 // high block at $e000, see the end of duke.asm
-.var klaBin = LoadBinary("assets/pc/titel_mc.bin")
+.var klaBin = LoadBinary("assets/pc/titel_mix.bin")   // tools/titel_c64.py
 // the faces of the speeches (talk.asm): BADGUY.DN1 and DUKE.DN1
 .var protonBin = LoadBinary("assets/pc/badguy_mc.bin")
 picProton:

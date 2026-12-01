@@ -64,6 +64,7 @@
 .const J_LEFT   = 4
 .const J_RIGHT  = 8
 .const J_FIRE   = 16
+.const LSLOCK   = 16            // frames left SHIFT alone before it counts as SHIFT LOCK
 
 // ---------------------------------------------------------------------
 playerInit: {
@@ -245,8 +246,10 @@ kindCentre: {
 // The keyboard as a second joystick (kbJ, joystick bits). Columns are
 // driven low on port B, the rows read on port A (set up by ciaKeys).
 // The C64 has one key for cursor left/right and one for up/down: left
-// and up are those keys with SHIFT (that is how VICE types the arrow
-// keys of the pc too). SPACE fires, CTRL jumps as on the pc.
+// and up are those keys with SHIFT (VICE types the pc's left and up
+// arrows as right SHIFT + cursor key). A left SHIFT held on its own is
+// taken for SHIFT LOCK and ignored (see below). SPACE fires, CTRL jumps
+// as on the pc.
 // Port A also reads joystick 2: its lines (joyIdle) are left out.
 //   column 2 ($fb): row 0 cursor left/right, row 7 CTRL
 //   column 4 ($ef): row 6 right SHIFT, row 7 SPACE
@@ -257,7 +260,7 @@ keyJoy: {
         sta $dc01
         nop
         nop
-        lda $dc00
+        ReadPA(2)
         eor #$ff
         and joyIdle
         sta klr
@@ -265,7 +268,7 @@ keyJoy: {
         sta $dc01
         nop
         nop
-        lda $dc00
+        ReadPA(4)
         eor #$ff
         and joyIdle
         sta kb4
@@ -273,17 +276,44 @@ keyJoy: {
         sta $dc01
         nop
         nop
-        lda $dc00
+        ReadPA(7)
         eor #$ff
         and joyIdle
         sta kb7
         lda #$ff                // no column selected between scans
         sta $dc01
-        lda kb4                 // shifted: either SHIFT key
-        and #$40
-        sta kbJ
+        // shifted: right SHIFT (VICE adds it to the pc's left and up
+        // arrows), or left SHIFT only when it went down just now. A left
+        // SHIFT that stays down without a cursor key is SHIFT LOCK (on a
+        // Mac VICE turns Caps Lock into it) and is left out: else every
+        // cursor key would read as shifted, right as left and down as up.
         lda kb7
-        and #$02
+        and #$02                // left SHIFT / SHIFT LOCK
+        bne ls
+        lda #0                  // up: a new press counts again
+        sta lsHeld
+        beq rs
+ls:     lda klr                 // with a cursor key it is a real SHIFT
+        and #1
+        bne lsOk
+        lda kb7
+        and #1
+        bne lsOk
+        lda lsHeld              // alone: count, up to LSLOCK frames
+        cmp #LSLOCK
+        bcs rs
+        inc lsHeld
+        bcc rs
+lsOk:   lda lsHeld
+        cmp #LSLOCK
+        bcs rs                  // locked: not a shift
+        lda #1
+        sta kbJ
+        bne sh
+rs:     lda #0
+        sta kbJ
+sh:     lda kb4
+        and #$40                // right SHIFT
         ora kbJ
         sta kbJ                 // (scratch: 0 = no SHIFT)
         ldx #0
@@ -319,6 +349,21 @@ keyJoy: {
 !:      stx kbJ
         rts
 }
+lsHeld: .byte LSLOCK            // frames left SHIFT was down without a cursor key
+
+// port A with one keyboard column low; a test build (-define KEYTEST)
+// reads kFake+column instead, which tools/keytest.py fills through the
+// monitor: VICE cannot press a key from a script
+.macro ReadPA(column) {
+#if KEYTEST
+        lda kFake+column
+#else
+        lda $dc00
+#endif
+}
+#if KEYTEST
+kFake:  .fill 8, $ff
+#endif
 
 // ---------------------------------------------------------------------
 playerUpdate: {

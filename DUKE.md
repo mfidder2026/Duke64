@@ -133,6 +133,8 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
         re-Duke, niet nagelopen); dat zit er niet in.
       * `assets/pc/menu_mc.*` heet nu `duke_mc.*`: het is DUKE.DN1, Duke's
         portret, geen menu.
+- [x] Titelscherm: bordje en band scherp (hires-band + sprites), zie "Scherpe teksten" hieronder.
+- [x] Besturing: pijl rechts liep naar links met Caps Lock (SHIFT LOCK in VICE), hersteld.
 - [x] Duke-poppetje dichter bij de pc (2026-12-01), zie "Duke-poppetje" hieronder;
       vergelijking in `build/flow/duke_voor_na.png` (pc | voorheen | nu).
 - [ ] Levelkaarten (`CAMP 1` enz.) nabouwen.
@@ -208,6 +210,45 @@ src/formats/tileset.js) + lethal-guitar/Duke1Decomp (GAME.C, GFX.ASM):
 Les: monitor-bewijs met `break exec <adres>` na de schrijvers en
 `registers`/`m` op dat moment; losse `m`-stalen van een register in de
 hoofdlus zeggen weinig zolang er meer schrijvers zijn.
+
+## Scherpe teksten op het titelscherm (2026-12-01)
+
+Multicolor heeft 160 pixels in de breedte; de kleine pc-letters van het bordje "PRESS F1 FOR HELP"
+en de band "EPISODE ONE: SHRAPNEL CITY" liepen uit. `tools/titel_c64.py` maakt van
+`assets/pc/titel_mc.kla` (basis, c64beeld.py) en `pc-original/DN.DN1`:
+* `assets/pc/titel_mix.kla/.bin`: rijen 0-22 multicolor, **rijen 23-24 (de band) hires**, twee
+  kleuren per vak: rood/lichtrood op zwart, de gebouwen ernaast blauw;
+* `src/gen/titel_spr.asm`: 8 hires-sprites. 0-4 het gele kader van de band (dubbel breed; met het
+  kader erbij zaten er drie kleuren in een vak), 5-6 de zwarte letters van het bordje, 7 de groene
+  "F1". Het bordje staat op dezelfde rijen als Duke's hoofd en blijft multicolor, met de letters eruit;
+* `build/titel_mix.png`: pc boven, C64 onder.
+
+In `screens.asm` zet `irqTitle` (lijn `BANDL`-2) `$d016` aan het eind van lijn 234 op hires: de
+schrijfactie valt op cyclus 59-65, na de laatste pixel en vóór de slechte lijn 235 (eerste lijn van
+rij 23). `irqText` zet onder het beeld (lijn 251) multicolor terug. Vier screenshots na elkaar in VICE
+zijn pixel voor pixel gelijk: de splitsing staat stil.
+Niet gedaan: de bovenregel "APOGEE SOFTWARE PRODUCTIONS" heeft letters met streepjes van 1 pixel op
+oneven x (de O van PRODUCTIONS wordt een grijze vlek). Hires zou dat oplossen, maar dan gaat het
+grijsverloop van drie tinten per letter verloren en komt er een tweede splitsing bij (einde rij 0).
+
+## Besturing: pijl rechts liep naar links (2026-12-01)
+
+Gemeld: pijl rechts werkt niet, Duke loopt naar links. De C64 heeft één cursortoets voor links/rechts;
+links is die toets met SHIFT. VICE stuurt de pijl links van de Mac als rechter SHIFT + cursor
+(`Left 0 2 1`, `!VSHIFT RSHIFT` in `gtk3_sym.vkm`). Het spel telde ook de linker SHIFT mee, en
+**Caps Lock wordt in VICE op de Mac de SHIFT LOCK van de C64** (linker SHIFT die vast blijft;
+`kbd_sync_caps_lock` in VICE `src/arch/gtk3/kbd.c`). Met Caps Lock aan was elke pijl rechts dus
+"SHIFT + cursor" = links, en pijl omlaag werd springen. In de menu's had `keyHeld` dezelfde
+vastzittende SHIFT als ingedrukte toets gezien, waardoor `waitRelease` eeuwig wachtte.
+
+Hersteld:
+* `keyJoy`: de rechter SHIFT telt altijd; de linker SHIFT alleen als hij niet al `LSLOCK` (16)
+  frames in zijn eentje vastzit. Zo werkt SHIFT + cursor op een echte C64 nog, en SHIFT LOCK niet meer.
+* `keyHeld` (menu's, typetekst) slaat beide SHIFT-toetsen over.
+* Test: `tools/keytest.py` met een `-define KEYTEST`-bouw (`OUTDIR=build/keytest "$S/build.sh"
+  src/duke.asm -define KEYTEST`). VICE kan vanuit een script geen toets in de matrix zetten (de
+  monitor kent alleen `keybuf`), dus `keyJoy` leest dan `kFake+kolom` en het script vult dat via de
+  monitor: pijlen, Caps Lock aan met pijl rechts/links/omlaag, SHIFT + cursor tegelijk.
 
 ## Doorlichting 2026-12-01: gevonden en hersteld
 

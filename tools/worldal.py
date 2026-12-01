@@ -61,12 +61,12 @@ def laad_tegels(mapmap):
             continue
         d = open(pad, "rb").read()
         opgeslagen, breed8, hoog = d[0], d[1], d[2]
-        kop = len(d) - opgeslagen * breed8 * hoog * 5   # rest = header (64 of 128)
+        # de kop is altijd 3 bytes; wat er achter de tegels overblijft is
+        # vulling tot een veelvoud van 128 (re-Duke src/formats/tileset.js)
+        kop = 3
+        assert len(d) >= kop + opgeslagen * breed8 * hoog * 5, naam
         Stap = STAP[naam.rstrip("0123456789")]
         aantal = min(opgeslagen, Stap)
-        if kop < 3 or kop % 8:
-            info.append((naam, "onduidelijke header %d" % kop))
-            kop = 3
         p = kop
         for t in range(aantal):
             px = []
