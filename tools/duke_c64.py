@@ -1,20 +1,30 @@
 #!/usr/bin/env python3
-"""duke_c64.py — zet de echte pc-Duke (MAN0/MAN1/MAN3) om naar C64-sprites.
+"""duke_c64.py - zet de echte pc-Duke (MAN0/MAN1/MAN3.DN1) om naar C64-sprites.
 
-pc-Duke = 32x32, vier tegels van 16x16 per frame (boven-l, boven-r, onder-l,
-onder-r). De speler-LAADbegindata: 3-byte kop {aantal, breedte8, hoogte},
-daarna per tegelrij per 8 pixels vijf bytes (dekkend, blauw, groen, rood,
-helder); bit 7 = linkse pixel. Bestandspadding staat ACHTER de tegels.
+    python3 tools/duke_c64.py        -> src/gen/duke.asm      (sprites en x-verschuivingen)
+                                        build/duke_c64.png    (pc | C64, per frame)
 
-C64: bovenlijf = multicolor-sprite (12 cellen x 21 rijen): pixelwaarde 1 =
-$d025 (huid oranje), 2 = eigen kleur (haar geel), 3 = $d026 (wapen wit).
-Benen = hires-sprite op dezelfde y, rij 11..20: waarde 2 = eigen kleur blauw.
+De pc-Duke is 32 x 32 pixels: vier tegels van 16 x 16 (boven-l, boven-r, onder-l, onder-r).
+Tegelbestand: 3-byte kop {aantal, breedte/8, hoogte}, dan per rij per 8 pixels vijf bytes
+(dekkend, blauw, groen, rood, helder); bit 7 = linkse pixel. Een pixel met dekkend = 0 is
+doorzichtig; zwart en dekkend is de omlijning.
 
-    python3 tools/duke_c64.py    -> build/duke_c64.png (vergelijking) +
-                                    build/duke_asm.txt (.byte-rijen)
+Op de C64 is Duke twee sprites:
+  * het lijf (slot 0): multicolor, pc-rijen 0..20. Eigen kleur geel (haar), $d025 lichtrood
+    (huid, vest), $d026 lichtgrijs (geweer, riem, ogen). Een C64-pixel is twee pc-pixels
+    breed, net als op het pc-scherm (320 breed, de C64 160 in multicolor).
+  * de broek (slot 7): hires, pc-rijen 11..31, blauw.
+Elk deel krijgt per frame zijn eigen venster van 24 pixels (rennen met het geweer is samen
+27 breed) en dus zijn eigen x-verschuiving, gerekend tegen de hitbox van 10 pixels die
+midden onder de benen van het staan-frame ligt.
+
+Frames van de motor: 0 staan, 1-4 rennen, 5 springen, 6 vallen, 7 klimmen; 8-15 hetzelfde
+naar links.
 """
 import os
 from PIL import Image, ImageDraw, ImageFont
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 EGA = [
     (0, 0, 0), (0, 0, 170), (0, 170, 0), (0, 170, 170),
@@ -22,26 +32,40 @@ EGA = [
     (85, 85, 85), (85, 85, 255), (85, 255, 85), (85, 255, 255),
     (255, 85, 85), (255, 85, 255), (255, 255, 85), (255, 255, 255),
 ]
-C64 = {".": None, "Y": (255, 255, 0), "S": (230, 130, 60),
-       "W": (255, 255, 255), "B": (40, 60, 200)}
-C64W = {"Y": 2, "S": 1, "W": 3, "B": 2}          # 2 bits per cel (bovenlijf)
+# the C64 palette (Pepto) for the preview
+C64PAL = [(0, 0, 0), (255, 255, 255), (104, 55, 43), (112, 164, 178), (111, 61, 134), (88, 141, 67),
+          (53, 40, 121), (184, 199, 111), (111, 79, 37), (67, 57, 0), (154, 103, 89), (68, 68, 68),
+          (108, 108, 108), (154, 210, 132), (108, 94, 181), (149, 149, 149)]
 
-# engine-volgorde: 0 stand, 1-4 run, 5 jump, 6 fall, 7 climb; 8-15 = +left
+# the colours on the C64 (sprites.asm uses the same values)
+COL_HAIR = 7      # eigen kleur van het lijf: geel
+COL_SKIN = 10     # $d025: lichtrood
+COL_GUN = 15      # $d026: lichtgrijs
+COL_JEANS = 6     # eigen kleur van de broek: blauw
+
+# engine frame -> (MAN file, frame in that file)
 PC_FRAME = [
     (1, 1), (0, 4), (0, 5), (0, 6), (0, 7), (0, 9), (0, 11), (3, 6),
     (1, 0), (0, 0), (0, 1), (0, 2), (0, 3), (0, 8), (0, 10), (3, 3),
 ]
-# benen: 16 blokken, een per engine-frame; JMAP laat de klim-framen (7, 15) de standbenen lenen
-LEGS_INDEX = [0, 1, 2, 3, 4, 5, 6, 0, 8, 9, 10, 11, 12, 13, 14, 8]
+
+# EGA colour -> class: Y haar, S huid/vest, W geweer/wit, B broek, . niets
+KLASSE = {14: "Y",
+          12: "S", 4: "S", 5: "S", 13: "S", 6: "S",
+          7: "W", 15: "W", 3: "W", 11: "W", 2: "W", 10: "W",
+          1: "B", 9: "B",
+          0: ".", 8: "."}          # zwart en donkergrijs: omlijning en schaduw
+MCWAARDE = {"S": 1, "Y": 2, "W": 3}
+VOORRANG = {"Y": 0, "S": 1, "W": 2}   # twee pc-pixels in een C64-pixel: deze wint
 
 
 def laad(n):
-    d = open("pc-original/MAN%d.DN1" % n, "rb").read()
+    d = open(os.path.join(ROOT, "pc-original", "MAN%d.DN1" % n), "rb").read()
     aantal, breed8, hoog = d[0], d[1], d[2]
     p = 3
     out = []
     for _ in range(aantal):
-        px = []
+        px, mk = [], []
         for _ in range(hoog):
             for _ in range(breed8):
                 dekk, blauw, groen, rood, helder = d[p:p + 5]
@@ -49,161 +73,208 @@ def laad(n):
                 for bit in range(7, -1, -1):
                     px.append((rood >> bit & 1) * 4 + (groen >> bit & 1) * 2 +
                               (blauw >> bit & 1) + (helder >> bit & 1) * 8)
-        out.append(px)
-    return breed8 * 8, hoog, out
+                    mk.append(dekk >> bit & 1)
+        out.append((px, mk))
+    return out
 
 
-def frame(man, local):
-    b, h, ts = laad(man)
-    g = ts[4 * local:4 * local + 4]
-    px = [[0] * 32 for _ in range(32)]
+def frame(tegels, local):
+    """32 x 32 EGA-kleuren, None = doorzichtig."""
+    g = tegels[4 * local:4 * local + 4]
+    px = [[None] * 32 for _ in range(32)]
     for k, (ox, oy) in enumerate(((0, 0), (16, 0), (0, 16), (16, 16))):
         for y in range(16):
             for x in range(16):
-                px[oy + y][ox + x] = g[k][y * 16 + x]
+                if g[k][1][y * 16 + x]:
+                    px[oy + y][ox + x] = g[k][0][y * 16 + x]
     return px
 
 
 def klasse(c):
-    """EGA-kleur -> C64-klasse; zwart en rommel = gate."""
-    if c == 15 or c == 7 or c == 8 or c == 11 or c == 13 or c == 3: return "W"
-    if c == 14: return "Y"                         # geel haar
-    if c == 4 or c == 10: return "Y"               # donkergeel/rand -> haar
-    if c == 12 or c == 5 or c == 6: return "S"     # zalm huid/shirt, bruin
-    if c == 9 or c == 1: return "B"                # blauw jeans
-    return "."
+    return "." if c is None else KLASSE.get(c, ".")
 
 
-def crop(px):
-    return [[klasse(px[y][x + 4]) for x in range(24)] for y in range(32)]
+def kl(px, y, x):
+    return klasse(px[y][x]) if 0 <= x < 32 else "."
 
 
-def pack2(pix):
-    """24 tweebits-pixels -> 3 byten (vier cellen per byte,如上 sprRow)."""
-    out = []
-    for b in range(3):
-        v = 0
-        for p in range(4):
-            v = v * 4 + pix[b * 4 + p]
-        out.append(v)
-    return out
+def omvang(px, r0, r1, deel):
+    xs = [x for x in range(32) for y in range(r0, r1) if klasse(px[y][x]) in deel]
+    return (min(xs), max(xs)) if xs else (8, 8)
 
 
-def bovenlijf(px):
-    """rijen 0..20 -> 21 x 3 bytewaarden (12 MC-cellen). Blauw = gate:
-    de benen-sprite tekent het blauw, anders overstreept het bovenlijf
-    (laagste sprite-nummer heeft voorrang) de broek."""
+def venster(lo, hi):
+    """x0 van een venster van 24 pixels om lo..hi."""
+    return lo - (24 - (hi - lo + 1)) // 2
+
+
+def mc_pixel(a, b):
+    if a == ".":
+        return b
+    if b == "." or a == b:
+        return a
+    return a if VOORRANG[a] <= VOORRANG[b] else b
+
+
+def lijf(px, x0):
+    """21 rijen x 12 multicolor-pixels (klassen) van het venster vanaf x0."""
     rijen = []
     for y in range(21):
-        pix = []
-        for cel in range(12):
-            k1 = px[y][2 * cel]
-            k2 = px[y][2 * cel + 1]
-            if k1 == "B": k1 = "."
-            if k2 == "B": k2 = "."
-            if k1 == k2:
-                k = k1
-            else:
-                volgorde = {"Y": 0, "S": 1, "W": 2, ".": 3}
-                k = k1 if volgorde[k1] <= volgorde[k2] else k2
-            pix.append(C64W.get(k, 0))
-        rijen.append(pack2(pix))
-    return rijen
-
-
-def benen(px):
-    """rijen 11..31 -> 21 x 3 bytes hires; blauw -> bit 1 (eigen kleur)."""
-    rijen = []
-    for y in range(11, 32):
         rij = []
-        for b in range(3):
-            v = 0
-            for bit in range(8):
-                v = v * 2 + (1 if px[y][b * 8 + bit] == "B" else 0)
-            rij.append(v)
+        for cel in range(12):
+            a = kl(px, y, x0 + 2 * cel)
+            b = kl(px, y, x0 + 2 * cel + 1)
+            rij.append(mc_pixel("." if a == "B" else a, "." if b == "B" else b))
         rijen.append(rij)
     return rijen
 
 
-def compose(boven, benen_r, k):
-    """24x32 raster van klassen: bovenlijf 0..20, benen 11..31 (benen only
-    waar het bovenlijf gate); bootst de sprite-prioriteit op de C64 na."""
-    raster = [["."] * 24 for _ in range(32)]
-    voor = [["."] * 12 for _ in range(21)]
+def verloren(px, x0, r):
+    """pc-pixels met kleur die in hun C64-pixel een andere kleur krijgen"""
+    n = 0
     for y in range(21):
-        for cel in range(12):
-            v = (boven[k][y][cel // 4] >> (6 - 2 * (cel % 4))) & 3
-            voor[y][cel] = {1: "S", 2: "Y", 3: "W"}.get(v, ".")
-    for y in range(21):
-        for x in range(24):
-            raster[y][x] = voor[y][x // 2]
-    for y in range(21):
-        if y + 11 > 31:
-            break
-        for x in range(24):
-            if raster[y + 11][x] == "." and (benen_r[k][y][x // 8] >> (7 - (x % 8))) & 1:
-                raster[y + 11][x] = "B"
-    return raster
+        for c in range(12):
+            for a in (kl(px, y, x0 + 2 * c), kl(px, y, x0 + 2 * c + 1)):
+                if a not in ".B" and a != r[y][c]:
+                    n += 1
+    return n
 
 
-def render_preview(frames, boven, benen_r, fn):
+def broek(px, x0):
+    """21 rijen x 24 hires-pixels (True = blauw) vanaf pc-rij 11."""
+    return [[kl(px, y, x0 + x) == "B" for x in range(24)] for y in range(11, 32)]
+
+
+def lijf_bytes(rijen):
+    out = []
+    for rij in rijen:
+        for b in range(3):
+            v = 0
+            for p in range(4):
+                v = v * 4 + MCWAARDE.get(rij[b * 4 + p], 0)
+            out.append(v)
+    return out + [0]
+
+
+def broek_bytes(rijen):
+    out = []
+    for rij in rijen:
+        for b in range(3):
+            v = 0
+            for bit in range(8):
+                v = v * 2 + (1 if rij[b * 8 + bit] else 0)
+            out.append(v)
+    return out + [0]
+
+
+def maak():
+    man = {n: laad(n) for n in (0, 1, 3)}
+    frames = [frame(man[m], l) for m, l in PC_FRAME]
+    uit = []
+    for k, px in enumerate(frames):
+        # the hitbox (10 wide) under the middle of the standing legs of this direction
+        lo, hi = omvang(frames[0 if k < 8 else 8], 20, 31, "B")
+        anker = (lo + hi + 1) // 2 - 5
+        lo, hi = omvang(px, 0, 21, "YSW")
+        x = venster(lo, hi)
+        # a multicolor pixel is a pair of pc-pixels: take the pairing that loses least
+        x_lijf = min((x, x + 1), key=lambda x0: verloren(px, x0, lijf(px, x0)))
+        lo, hi = omvang(px, 11, 32, "B")
+        x_broek = venster(lo, hi)
+        uit.append({"pc": px, "lijf": lijf(px, x_lijf), "broek": broek(px, x_broek),
+                    "dx_lijf": x_lijf - anker, "dx_broek": x_broek - anker})
+    return uit
+
+
+def schrijf_asm(uit, fn):
+    r = ["// gemaakt door tools/duke_c64.py uit pc-original/MAN0, MAN1, MAN3.DN1: niet met de hand",
+         "// veranderen. DukeBody: 16 multicolor-frames (het lijf), DukeJeans: 16 hires-frames (de",
+         "// broek). DUKE_DX_BODY/DUKE_DX_JEANS: x van elke sprite min de linkerkant van de hitbox.",
+         ".const DUKE_DX_BODY = List().add(%s)" % ", ".join(str(f["dx_lijf"]) for f in uit),
+         ".const DUKE_DX_JEANS = List().add(%s)" % ", ".join(str(f["dx_broek"]) for f in uit),
+         ".const DUKE_COL_HAIR = %d" % COL_HAIR,
+         ".const DUKE_COL_SKIN = %d" % COL_SKIN,
+         ".const DUKE_COL_GUN = %d" % COL_GUN,
+         ".const DUKE_COL_JEANS = %d" % COL_JEANS,
+         ".macro DukeBody() {"]
+    for k, f in enumerate(uit):
+        b = lijf_bytes(f["lijf"])
+        r.append("// frame %d" % k)
+        for i in range(0, 64, 16):
+            r.append("        .byte " + ",".join(str(v) for v in b[i:i + 16]))
+    r.append("}")
+    r.append(".macro DukeJeans() {")
+    for k, f in enumerate(uit):
+        b = broek_bytes(f["broek"])
+        r.append("// frame %d" % k)
+        for i in range(0, 64, 16):
+            r.append("        .byte " + ",".join(str(v) for v in b[i:i + 16]))
+    r.append("}")
+    open(fn, "w").write("\n".join(r) + "\n")
+
+
+def c64_beeld(f):
+    """48 x 32 rgb-raster van wat de C64 toont, op pc-pixelschaal (C64-hires = pc-pixel),
+    met het lijf voor de broek (lager spritenummer wint). pc-kolom 0 ligt op x 12."""
+    ras = [[None] * 48 for _ in range(32)]
+    kleur = {"Y": C64PAL[COL_HAIR], "S": C64PAL[COL_SKIN], "W": C64PAL[COL_GUN]}
+    ox = 12
+    for y in range(21):
+        for x in range(24):
+            xx = ox + f["dx_broek"] + x
+            if f["broek"][y][x] and 0 <= xx < 48:
+                ras[y + 11][xx] = C64PAL[COL_JEANS]
+    for y in range(21):
+        for c in range(12):
+            k = f["lijf"][y][c]
+            if k != ".":
+                for h in range(2):
+                    xx = ox + f["dx_lijf"] + 2 * c + h
+                    if 0 <= xx < 48:
+                        ras[y][xx] = kleur[k]
+    return ras
+
+
+def voorbeeld(uit, fn):
+    s = 5
     try:
-        F = ImageFont.load_default(size=20)
+        font = ImageFont.load_default(size=18)
     except TypeError:
-        F = ImageFont.load_default()
-    s = 4
-    wpc = 32 * s
-    im = Image.new("RGB", (16 * (wpc + 4 + wpc + 10) + 10, 32 * s + 34), (25, 25, 25))
+        font = ImageFont.load_default()
+    w = 32 * s + 48 * s + 30
+    im = Image.new("RGB", (8 * w + 10, 2 * (32 * s + 30) + 10), (30, 30, 30))
     dr = ImageDraw.Draw(im)
-    for k in range(16):
-        x0 = 6 + k * (2 * wpc + 14)
-        pc = frames[k]
+    for k, f in enumerate(uit):
+        x0 = 6 + (k % 8) * w
+        y0 = 6 + (k // 8) * (32 * s + 30)
+        dr.rectangle([x0, y0, x0 + 32 * s - 1, y0 + 32 * s - 1], fill=(0, 0, 0))
         for y in range(32):
             for x in range(32):
-                c = EGA[pc[y][x]]
-                for dy in range(s):
-                    for dx in range(s):
-                        im.putpixel((x0 + x * s + dx, 6 + y * s + dy), c)
-        x1 = x0 + wpc + 4
-        raster = compose(boven, benen_r, k)
+                c = f["pc"][y][x]
+                if c is not None:
+                    dr.rectangle([x0 + x * s, y0 + y * s, x0 + x * s + s - 1, y0 + y * s + s - 1], fill=EGA[c])
+        x1 = x0 + 32 * s + 6
+        dr.rectangle([x1, y0, x1 + 48 * s - 1, y0 + 32 * s - 1], fill=(0, 0, 0))
+        ras = c64_beeld(f)
         for y in range(32):
-            for x in range(24):
-                c = C64[raster[y][x]]
-                if c:
-                    for dy in range(s):
-                        for dx in range(s):
-                            im.putpixel((x1 + x * s + dx, 6 + y * s + dy), c)
-        dr.text((x0 + 2, 6 + 32 * s + 2), str(k), font=F, fill=(255, 255, 255))
+            for x in range(48):
+                if ras[y][x]:
+                    dr.rectangle([x1 + x * s, y0 + y * s, x1 + x * s + s - 1, y0 + y * s + s - 1], fill=ras[y][x])
+        hx = x1 + 12 * s           # the hitbox: a red line under the feet
+        dr.line([hx, y0 + 32 * s + 2, hx + 10 * s, y0 + 32 * s + 2], fill=(255, 0, 0), width=2)
+        dr.text((x0, y0 + 32 * s + 6), str(k), font=font, fill=(255, 255, 255))
     im.save(fn)
 
 
 def main():
-    frames = [frame(m, l) for m, l in PC_FRAME]
-    px = [crop(f) for f in frames]
-    boven = [bovenlijf(p) for p in px]
-    benen_r = [benen(p) for p in px]
-    os.makedirs("build", exist_ok=True)
-    render_preview(frames, boven, benen_r, "build/duke_c64.png")
-    lijn = []
-    lijn.append("// gegenereer deur tools/duke_c64.py — bovendeel: 16 rijen van 63 bytes")
-    for k in range(16):
-        lijn.append("// frame %d" % k)
-        b = [v for rij in boven[k] for v in rij]
-        for i in range(0, 63, 16):
-            chunk = b[i:i + 16]
-            lijn.append("        .byte " + ",".join("%d" % v for v in chunk))
-        lijn.append("        .byte 0")
-    lijn.append("// onderdeel (benen): 16 blokken, JMAP kiest per frame")
-    for k in range(16):
-        lijn.append("// benen %d" % k)
-        b = [v for rij in benen_r[k] for v in rij]
-        for i in range(0, 63, 16):
-            chunk = b[i:i + 16]
-            lijn.append("        .byte " + ",".join("%d" % v for v in chunk))
-        lijn.append("        .byte 0")
-    open("build/duke_asm.txt", "w").write("\n".join(lijn) + "\n")
-    print("build/duke_c64.png en build/duke_asm.txt klaar")
-    print("JMAP:", ",".join(str(v) for v in LEGS_INDEX))
+    uit = maak()
+    os.makedirs(os.path.join(ROOT, "src", "gen"), exist_ok=True)
+    os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
+    schrijf_asm(uit, os.path.join(ROOT, "src", "gen", "duke.asm"))
+    voorbeeld(uit, os.path.join(ROOT, "build", "duke_c64.png"))
+    print("src/gen/duke.asm en build/duke_c64.png klaar")
+    print("dx lijf :", [f["dx_lijf"] for f in uit])
+    print("dx broek:", [f["dx_broek"] for f in uit])
 
 
 if __name__ == "__main__":

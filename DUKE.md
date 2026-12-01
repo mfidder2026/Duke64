@@ -81,7 +81,7 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
       herkenbaar plaatje gemaakt (2048x1440). Zie het niveaukaart-hierboven.
       Alle dertien levels staan ter referentie in `docs/niveaus/`.
 - [x] Menu-scherm (`DUKE.DN1`, kop van Duke in paars vest) en `BADGUY.DN1`
-      (kop met pijpleiding) omgezet naar multicolor: `assets/pc/menu_mc.kla` en
+      (kop met pijpleiding) omgezet naar multicolor: `assets/pc/duke_mc.kla` (was menu_mc) en
       `assets/pc/badguy_mc.kla`; huidtinten komen verrassend goed uit de hoek.
 - [x] Alle originele teksten boven water met `tools/dn1_tekst.py` → `docs/dn1-teksten.txt`
       (629 regels): missietekst per episode ("EPISODE ONE: SHRAPNEL CITY"),
@@ -106,6 +106,35 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
       2026-12-01 alleen in een build met `-define MARKS` (macro `Mark()`).
 - [x] Doorlichting en opschoning (2026-12-01), zie onderaan; spelvolgorde
       getest met `python3 tools/flowtest.py`.
+- [x] Opstarten zoals de pc (2026-12-01), naar de JavaScript-poort re-Duke
+      (`src/ui/views/playView.js`, `src/data/menu.js`, `src/formats/messagebox.js`):
+      Apogee-vak -> titelplaatje (F1 = verhaal en toetsen) -> hoofdmenu in het
+      rode pc-vak -> S -> Dr. Proton (BADGUY.DN1) met tekstvak linksonder ->
+      Duke (DUKE.DN1) met tekstvak rechtsonder -> level 1. Ook het einde van
+      aflevering 1 gebruikt de gezichten. Code: `src/talk.asm`.
+      * Het vak: rood met een rand cyaan / lichtblauw / blauw (kleuren uit
+        messagebox.js). In tekstmodus multicolor-tekens `$40-$48` in TFONT;
+        `$d021` is alleen tussen de randrijen rood (`irqBoxIn`/`irqBoxOut`).
+        Bij de gezichten hetzelfde vak in de bitmap; de tekst is 16 hires-sprites
+        (wit, 24 tekens per regel, 12 pixels regelafstand zoals de pc), `irqMux`
+        zet halverwege de tweede rij sprites neer.
+      * Afwijkingen: de rand is 8 in plaats van 6 pixels, het rood is egaal (de
+        pc heeft fijne arcering), de letters hebben geen zwarte schaduw. Achter
+        het menu staat geen titelplaatje (scherpe tekst over een multicolor-plaatje
+        kan de C64 niet zo groot), en menu en Apogee-vak hebben 8 in plaats van
+        12 pixels regelafstand. Vuur start in het menu ook het spel.
+      * De missietekst ("YOUR MISSION AS DUKE NUKUM...") staat in DN1.EXE maar
+        hoort bij geen van beide volgordes van re-Duke; hij is eruit. Waar de pc
+        hem toont, is nog onbekend.
+      * De help (F1/I) heeft het verhaal en de toetsen; de twee pagina's
+        IMPORTANT INFORMATION (`docs/dn1-teksten.txt` regel 316 en verder)
+        ontbreken nog. De pc toont na de titel ook om de 8 s het
+        credits-plaatje en na 24 s een demo (alleen uit een samenvatting van
+        re-Duke, niet nagelopen); dat zit er niet in.
+      * `assets/pc/menu_mc.*` heet nu `duke_mc.*`: het is DUKE.DN1, Duke's
+        portret, geen menu.
+- [x] Duke-poppetje dichter bij de pc (2026-12-01), zie "Duke-poppetje" hieronder;
+      vergelijking in `build/flow/duke_voor_na.png` (pc | voorheen | nu).
 - [ ] Levelkaarten (`CAMP 1` enz.) nabouwen.
 
 ### Valkuilen bij testen (gemeten 2026-11-30)
@@ -127,7 +156,7 @@ S="$HOME/Development/Duke64/.opencode/skills/c64-kickassembler"
 python3 tools/dn1_tekst.py > docs/dn1-teksten.txt                                   # alle EXE-teksten
 python3 tools/worldal.py render pc-original/WORLDAL1.DN1 build/wereld1.png          # level 1 op papier
 python3 tools/dn1.py render pc-original/DUKE.DN1 build/pc_menu.png     # menuscherm bekijken
-python3 "$S/c64beeld.py" bitmap build/pc_menu.png assets/pc/menu_mc   # menu naar C64
+python3 "$S/c64beeld.py" bitmap build/pc_menu.png assets/pc/duke_mc   # DUKE.DN1 (Duke) naar C64
 python3 tools/dn1.py render pc-original/DN.DN1 build/pc_titel.png      # origineel bekijken
 python3 "$S/c64beeld.py" bitmap build/pc_titel.png assets/pc/titel_mc  # omzetten naar C64
 "$S/build.sh" titel_show.asm                                            # titel op de C64 tonen
@@ -162,14 +191,17 @@ src/formats/tileset.js) + lethal-guitar/Duke1Decomp (GAME.C, GFX.ASM):
 * Kleuren: haar geel, huid/shirt zalm, vest cyaan/magenta, geweer wit/grijs,
   jeans blauw (man1 lokaal 85,85,255 is de heldere zoom). De C64-poort bouwt
   Duke uit twee overlappende sprites (bovenlijf multicolor + blauwe
-  hires-benen, 11 regels lager) met exact die silhouet en palette; data wordt
-  gegenereerd door tools/duke_c64.py uit de originele MAN-bestanden.
+  hires-benen, 11 regels lager); `tools/duke_c64.py` maakt `src/gen/duke.asm`
+  uit de originele MAN-bestanden. Zie "Duke-poppetje" hieronder.
 * Ook de speler-LAADbegindata van de kop van wereldtegels werkt zo: de
   "vulling" hoort achterin het bestand; de kop is 3 bytes.
 
 ### Twee valkuilen die de benen weken kostten (2026-12-01)
-* `spritePos` zette het masker van het benen-sprite op 0 (`lda #0 / sta spM+7`):
-  het jeans-sprite werd daardoor nooit in $d015 aangezet. Moet `lda #1` zijn.
+* ~~`spritePos` zette het masker van het benen-sprite op 0: moet 1 zijn.~~ Fout:
+  `spM` is de multicolor-vlag (`$d01c`), niet het aanzetten. Met 1 werd de
+  hires-broek als multicolor getekend: grijs-wit gestreepte benen met één blauw
+  streepje. Dat de broek met 0 niet verscheen, kwam door de boedelhond hieronder.
+  Sinds 2026-12-01 weer 0 (hires).
 * De boedelhond in de speel-lus schreef `$d015 = 1` (alleen bit 0) en wisde
   daarmee elke sprite van de speler. De gedachte erachter was fout: `$d015`
   zet sprites aan, de raster-IRQ staat in `$d01a`. De boedelhond is weg.
@@ -218,10 +250,8 @@ nieuw bij komt.
    diskette laden (de KERNAL kort aan, of een eigen loader), zoals ASHKARA (§15 van de
    skill) dat doet. Zonder deze stap passen er geen gezichten, geen 90 rijen en geen
    12 levels in.
-2. **De gezichten bij de gesprekken.** `assets/pc/badguy_mc.kla` (Dr. Proton) en
-   `menu_mc.kla` (Duke) bestaan al. Toon ze als bitmap zoals het titelplaatje, met de
-   tekst in een kader (bitmap boven, tekst onder: `split_bank3.asm` in de skill). Pakt
-   elk ±7 KB, dus pas na stap 1 of van diskette.
+2. ~~**De gezichten bij de gesprekken.**~~ Klaar (zie Voortgang). Gepakt elk ±3 KB;
+   daarna is er nog ±0,5 KB vrij onder `$4000` en ±1,3 KB onder `$d000`.
 3. **MAPH naar 90.** De motor rekent met `MAPW*row`; `drawRow`/`drawCol`/`kindAt`
    gebruiken een tegel per byte. Met 90 rijen: `MAXY`, `clampN` en de rijtabel nalopen,
    en `VERIFY`-builds laten draaien terwijl de camera over de hele hoogte gaat.
@@ -243,4 +273,35 @@ nieuw bij komt.
 8. **Afwerking.** Muziek en geluid zoals de pc (PC-speaker-effecten op de SID),
    highscores en opslaan op diskette (menu R/S), echte C64 testen (toetsenbord met
    ghosting, NTSC), `.d64` maken.
+
+## Duke-poppetje (2026-12-01)
+
+`tools/duke_c64.py` maakt `src/gen/duke.asm` (niet met de hand veranderen) en
+`build/duke_c64.png` (pc-frame naast de C64-weergave, per frame, met de hitbox).
+
+Wat er mis was:
+* de broek-sprite stond op multicolor (`spM+7 = 1`): grijs-witte strepen in plaats
+  van blauwe benen;
+* het venster begon vast op pc-kolom 4: de loop van het geweer (kolom 28-31) en bij
+  rennen een voet vielen eraf;
+* kleuren: rood (4) werd geel, lichtmagenta en donkergrijs werden wit, de huid
+  oranje (`$d025` = 8, op de C64 bruinig).
+
+Nu:
+* lijf (slot 0, multicolor, pc-rijen 0-20): geel haar (eigen kleur), huid en vest
+  lichtrood (`$d025` = 10), geweer/riem/ogen lichtgrijs (`$d026` = 15); zwart en
+  donkergrijs (omlijning, schaduw) blijven doorzichtig;
+* broek (slot 7, hires, pc-rijen 11-31): blauw (6);
+* lijf en broek hebben per frame een eigen venster van 24 pixels en een eigen
+  x-verschuiving (`dukeDXB`/`dukeDXJ` in `player.asm`), gerekend tegen de hitbox
+  onder het midden van de benen van het staan-frame. Rennen met geweer is op de pc
+  27 pixels breed: zo valt er niets af;
+* een multicolor-pixel is twee pc-pixels: de omzetting kiest per frame de
+  koppeling die de minste kleur verliest.
+
+Grenzen van de C64: drie kleuren in het lijf, dus het magenta vest wordt lichtrood
+en de fijne strepen van de geweerloop worden egaal grijs. `$d025`/`$d026` delen de
+vijanden: hun "1"-delen zijn nu lichtrood in plaats van oranje (ze worden later
+toch de techbots van de pc). Volgende stap als het nog dichterbij moet: een derde
+sprite (hires) voor gezicht en vest, maar die kost een vijand-slot.
 

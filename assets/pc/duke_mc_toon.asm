@@ -1,5 +1,5 @@
-// menu_mc_toon.asm — laat menu_mc zien; gemaakt door c64beeld.py. Bouw: ./build.sh menu_mc_toon.asm
-.var pic = LoadBinary("menu_mc.kla", BF_KOALA)
+// duke_mc_toon.asm — laat duke_mc (DUKE.DN1, Duke) zien; gemaakt door c64beeld.py. Bouw: ./build.sh duke_mc_toon.asm
+.var pic = LoadBinary("duke_mc.kla", BF_KOALA)
         BasicUpstart2(begin)
         *=$0810
 begin:  sei

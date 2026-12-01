@@ -888,8 +888,10 @@ up:     lda pyL
 clamp:  jmp clampN
 }
 
-// the sprite's screen position from his position and the camera
-.const SPRDX = 24               // 31 for the screen edge, -7 for the sprite's margin
+// the sprites' screen position from his position and the camera. The
+// body and the jeans each have their own x per frame (tools/duke_c64.py):
+// sprite x = the hitbox's left edge on the screen + dukeDXB/dukeDXJ.
+.const SPRDX = 31               // the hitbox's left edge as a sprite x (screen edge)
 .const SPRDY = 54               // 55 for the screen top, -1
 spritePos: {
         lda pxL
@@ -903,11 +905,13 @@ spritePos: {
         clc
         adc #SPRDX
         sta sprXL
-        sta spX
         bcc !+
         inc sprXH
-!:      lda sprXH
-        sta spXH
+!:      ldx frm
+        lda dukeDXB,x           // the body
+        jsr dxAdd
+        sta spX
+        sty spXH
         lda pyL
         sec
         sbc camYL
@@ -921,8 +925,8 @@ spritePos: {
         beq !+
 off:    lda #0
         beq hid
-!:      lda sprY                // het bovenlijf begint 11 regels hooger:
-        sec                     // hij is nu 32 regels hoog, als op de pc
+!:      lda sprY                // the body begins 11 lines higher: he is
+        sec                     // 32 lines high, as on the pc
         sbc #11
 hid:    sta spY
         lda frm
@@ -934,11 +938,11 @@ hid:    sta spY
         beq !+
         lda #3
 !:      sta spC
-        lda #1
+        lda #1                  // multicolor
         sta spM
-        // de blauwe broek: een hires-sprite op dezelfde plek, slot 7
+        // the blue jeans: a hires sprite under the body, slot 7
         lda dyT
-        ora boomT               // dynamiet en ontploffingen eisen slot 7 op
+        ora boomT               // dynamite and explosions take slot 7
         bne joff
         lda dieT
         bne jhid
@@ -946,28 +950,42 @@ hid:    sta spY
         and #4
         beq jok
 jhid:   lda #0
-        bne jsetY
+        beq jsetY
 jok:    lda sprY
 jsetY:  sta spY+7
-        lda spX
+        ldx frm
+        lda dukeDXJ,x
+        jsr dxAdd
         sta spX+7
-        lda spXH
-        sta spXH+7
+        sty spXH+7
         lda frm
-        tax
-        lda JMAP,x
         clc
         adc #JEANSPTR
         sta spP+7
         lda #JEANS_COL
         sta spC+7
-        lda #1
+        lda #0                  // hires
         sta spM+7
 joff:   rts
 }
-
-//   frame: 0 std 1-4 run 5 jump 6 fall 7 climb | +8 mirrored
-JMAP:   .byte 0,1,2,3,4,5,6,0, 8,9,10,11,12,13,14,8   // klim leent de standbenen
+// A/Y = sprXL/sprXH + A, A signed (-128..127)
+dxAdd: {
+        sta dxT
+        clc
+        adc sprXL
+        pha
+        lda dxT                 // the high byte: 0 or $ff, plus the carry
+        and #$80
+        beq !+
+        lda #$ff
+!:      adc sprXH
+        tay
+        pla
+        rts
+dxT:    .byte 0
+}
+dukeDXB: .fill 16, DUKE_DX_BODY.get(i) & $ff
+dukeDXJ: .fill 16, DUKE_DX_JEANS.get(i) & $ff
 
 solTab:
         .fill 256, i < solKind.size() ? solKind.get(i) : S_NONE

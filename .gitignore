@@ -6,3 +6,4 @@ vice.log
 *.sym
 
 vice_dbg.log
+.DS_Store

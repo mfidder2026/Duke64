@@ -15,7 +15,7 @@
 
 // ---------------------------------------------------------------------
 gameFlow: {
-        // test: show one screen and stay there (:SCREEN=1-12). A value
+        // test: show one screen and stay there (:SCREEN=1-13). A value
         // given as :NAME=value is read with cmdLineVars.get; `#if` only
         // sees names given with -define.
         .var SCvar = cmdLineVars.get("SCREEN")
@@ -23,22 +23,25 @@ gameFlow: {
         .var SC = SCvar.asNumber()
         lda #7
         sta health
-        .if (SC == 1) jsr storyPages
+        .if (SC == 1) jsr helpPages
         .if (SC == 2) jsr titleScreen
         .if (SC == 3) jsr cardScreen
         .if (SC == 4) jsr clearedScreen
         .if (SC == 5) jsr gameOverScreen
         .if (SC == 6) jsr ending
         .if (SC == 7) jsr orderPages
-        .if (SC == 8) jsr instrPage
+        .if (SC == 8) jsr helpPages
         .if (SC == 9) jsr dialogues
         .if (SC == 10) jsr mainMenu
         .if (SC == 11) jsr highPage
         .if (SC == 12) jsr credPage
+        .if (SC == 13) jsr splash
         jmp *
         }
+        // as on the pc: the Apogee box, the title picture, the main menu;
+        // a new game begins with Dr. Proton and Duke (cardScreen)
 #if !AUTO
-        jsr storyPages
+        jsr splash
 #endif
 title:
 #if !AUTO
@@ -95,6 +98,10 @@ textMode: {
         sta $d020
         sta $d021
         sta picMode             // the text screens own the VIC registers
+        sta boxTop              // no box, no text sprites
+        sta talkSpr
+        lda #$08                // hires characters
+        sta txD016
         lda #<irqText
         sta $fffe
         lda #>irqText
@@ -131,13 +138,26 @@ irqText: {
         pha
         asl $d019               // acknowledge
         lda picMode             // a bitmap owns the registers now
-        bne snd
+        bne pic
         lda #$1b
         sta $d011
-        lda #$08
+        lda txD016
         sta $d016
         lda #$2e                // screen $4800, characters $7800
         sta $d018
+        lda boxTop              // a box screen (talk.asm): black above the box,
+        beq snd                 // red from its top border row
+        sta $d012
+        lda #0
+        sta $d021
+        lda #<irqBoxIn
+        sta $fffe
+        lda #>irqBoxIn
+        sta $ffff
+        jmp snd
+pic:    lda talkSpr             // a speech: the first row of text sprites
+        beq snd
+        jsr sprRow0
 snd:    jsr soundTick
         inc frameF
         pla
@@ -206,6 +226,10 @@ no:     clc
         rts
 }
 fireWas: .byte 1
+txD016: .byte $08                // $d016 of text screens ($18: box screens)
+boxTop: .byte 0                  // raster lines of a box screen's border rows (talk.asm)
+boxBot: .byte 0
+talkSpr: .byte 0                 // a speech shows its text sprites
 
 // A != 0 while any key or the fire button is held down
 keyHeld: {
@@ -251,12 +275,13 @@ fb0:    dec $c6
         rts
 }
 // the keys the menus know: column (port B low), row bit (port A), key
-scT:    .byte $DF, $FD, $BF, $DF, $BF, $EF, $BF, $FD, $EF
-rmT:    .byte $02, $10, $10, $08, $04, $04, $80, $01, $80
-chT:    .byte $53, $49, $4F, $48, $54, $43, $51, 13, $20   // S I O H T C Q RETURN SPACE
+scT:    .byte $DF, $FD, $BF, $DF, $BF, $EF, $BF, $FD, $EF, $EF
+rmT:    .byte $02, $10, $10, $08, $04, $04, $80, $01, $80, $01
+chT:    .byte $53, $49, $4F, $48, $54, $43, $51, 13, $20, $85   // S I O H T C Q RETURN SPACE F1
+.const KEY_F1 = $85
 keyScan: {
         jsr joyLines
-        ldx #8
+        ldx #chT-rmT-1
 ks:     lda scT,x
         sta $dc01               // this column low
         nop
@@ -290,17 +315,19 @@ waitRelease: {
         rts
 }
 
-// "press any key": wait for a new press of a key or of fire
+// "press any key": wait for a new press of a key or of fire. A = the key
+// (PETSCII) when it is one the menus know (or came from the buffer),
+// else $ff.
 waitKey: {
         jsr waitRelease
 !:      lda #1
         jsr waitFrames
-        lda $c6                 // a key in the buffer (test scripts)
-        bne buf
-        jsr keyHeld
+        jsr getKey              // the buffer, or a key the menus know
+        bne done
+        jsr keyHeld             // any other key, or fire
         beq !-
-        rts
-buf:    jmp getKey
+        lda #$ff
+done:   rts
 }
 
 // print a list: (row, column, colour, text, 0) ... $ff
@@ -455,11 +482,11 @@ posAt: {
 // ---------------------------------------------------------------------
 // the original intro, straight out of DN1.EXE: the story (two pages)
 // and the keyboard controls
-storyPages: {
-        Mark($90)               // the story begins
+// the help of the pc (F1 on the title, I in the menu): the story and the
+// keyboard. (The two IMPORTANT INFORMATION pages of the pc are not here.)
+helpPages: {
+        Mark($90)               // the help begins
         jsr textMode
-        lda #SONG_TITLE
-        jsr musicStart
         ldx #<story1
         ldy #>story1
         jsr print
@@ -585,20 +612,23 @@ controls:
         .text " ABOVE A LEDGE IF THERE IS ROOM.        "
         .byte 0, 23, 0, 15
         .text "            PRESS ANY KEY.              "
+        .byte 0, 24, 1, 12              // not on the pc: the C64 controls
+        .text "C64: JOYSTICK 2 OR CURSORS, SPACE FIRES"
         .byte 0, $ff
 
 // ---------------------------------------------------------------------
 titleScreen: {
-        jsr titlePic
-        jsr mainMenu
-        rts
+        jsr titlePic            // A = the key that ended it
+        cmp #KEY_F1
+        bne !+
+        jsr helpPages           // F1: the story and the keys, as on the pc
+!:      jmp mainMenu
 }
 
 // the title screen: the original picture, a Koala bitmap packed by
 // tools/kla_pack.py, shown in multicolor bitmap mode at PIC ($6000).
 // The bitmap overwrites $6000-$7f3f: the fonts are rebuilt here, the
 // map and the tile tables at the start of each level.
-.label PIC      = $6000
 titlePic: {
         jsr textMode
         lda #1                  // irqText leaves the VIC registers alone
@@ -624,10 +654,13 @@ play:   lda #<klaTitle
         lda #$3b                // bitmap mode, 25 rows, screen on
         sta $d011
         jsr waitKey
+        sta tpKey               // the key, for titleScreen (F1)
         lda #0
         sta picMode
         jsr fontInit            // the bitmap stood where the fonts live
+        lda tpKey
         rts
+tpKey:  .byte 0
 }
 
 // unpack klaTitle: bitmap -> PIC ($6000), screen -> SCR0, colours ->
@@ -716,21 +749,24 @@ kAdv2:  jsr kAdv1
 // the original main menu; on the C64 there is no save, no demo and no
 // DOS: R, G, P and V do nothing and Q returns to the title screen
 mainMenu: {
-        jsr textMode
+        jsr boxScreen
+        ldx #<menuBox
+        ldy #>menuBox
+        jsr boxOf
         ldx #<menuText
         ldy #>menuText
         jsr print
         jsr waitRelease         // the key that closed the page before
 menu:   lda #1
         jsr waitFrames
-        jsr fireEdge            // fire starts the game, as the menu says
+        jsr fireEdge            // C64: fire starts the game too
         bcs begin
         jsr getKey
         beq menu
         cmp #$53                // S
         beq begin
         cmp #$49                // I
-        beq goInstr
+        beq goHelp
         cmp #$4F                // O
         beq goOrder
         cmp #$48                // H
@@ -742,7 +778,7 @@ menu:   lda #1
         cmp #$51                // Q
         beq goTitle
         jmp menu
-goInstr: jsr instrPage
+goHelp: jsr helpPages
         jmp mainMenu
 goOrder: jsr orderPages
         jmp mainMenu
@@ -755,58 +791,108 @@ goTitle: jsr titlePic
 begin:  Mark($91)               // a new game begins
         jmp musicStop
 }
+// the box of a box screen from 4 bytes at X/Y: column, row, width, height
+boxOf: {
+        stx txP
+        sty txP+1
+        ldy #3
+!:      lda (txP),y
+        sta bxC,y
+        dey
+        bpl !-
+        jmp drawBox
+}
+// the pc menu box is 216 x 184 pixels at (52, 8) over the title picture,
+// its lines 12 pixels apart; here 27 x 18 cells on black, lines 8 apart
+menuBox: .byte 7, 1, 27, 18
 menuText:
-        .byte 3, 11, 7
-        .text "DUKE MAIN MENU"
-        .byte 0, 4, 11, 7
-        .text "--------------"
-        .byte 0, 6, 9, 15
-        .text "S)START A NEW GAME"
-        .byte 0, 7, 9, 15
-        .text "R)ESTORE AN OLD GAME"
-        .byte 0, 8, 9, 15
-        .text "I)INSTRUCTIONS"
-        .byte 0, 9, 9, 15
-        .text "O)ORDERING INFORMATION"
-        .byte 0, 10, 9, 15
-        .text "G)GAME SETUP"
-        .byte 0, 11, 9, 15
-        .text "H)HIGH SCORES"
-        .byte 0, 12, 9, 15
-        .text "P)PREVIEWS/MAIN DEMO!"
-        .byte 0, 13, 9, 15
-        .text "V)VIEW USER DEMO"
-        .byte 0, 14, 9, 15
-        .text "T)TITLE SCREEN"
-        .byte 0, 15, 9, 15
-        .text "C)CREDITS"
-        .byte 0, 16, 9, 15
-        .text "Q)QUIT"
-        .byte 0, 19, 12, 12
-        .text "PRESS S OR FIRE"
+        .byte 0, 7, TXT_COL
+        .text "APOGEE SOFTWARE PRODUCTIONS"
+        .byte 0, 3, 8, TXT_COL
+        .text "      DUKE MAIN MENU"
+        .byte 0, 4, 8, TXT_COL
+        .text "      --------------"
+        .byte 0, 6, 8, TXT_COL
+        .text "   S)TART A NEW GAME"
+        .byte 0, 7, 8, TXT_COL
+        .text "   R)ESTORE AN OLD GAME"
+        .byte 0, 8, 8, TXT_COL
+        .text "   I)NSTRUCTIONS"
+        .byte 0, 9, 8, TXT_COL
+        .text "   O)RDERING INFORMATION"
+        .byte 0, 10, 8, TXT_COL
+        .text "   G)AME SETUP"
+        .byte 0, 11, 8, TXT_COL
+        .text "   H)IGH SCORES"
+        .byte 0, 12, 8, TXT_COL
+        .text "   P)REVIEWS/MAIN DEMO!"
+        .byte 0, 13, 8, TXT_COL
+        .text "   V)IEW USER DEMO"
+        .byte 0, 14, 8, TXT_COL
+        .text "   T)ITLE SCREEN"
+        .byte 0, 15, 8, TXT_COL
+        .text "   C)REDITS"
+        .byte 0, 16, 8, TXT_COL
+        .text "   Q)UIT"
+        .byte 0, $ff
+
+// the first screen of the pc: the Apogee box (APOGEE_SPLASH_LINES of
+// re-Duke, 216 x 100 pixels at (52, 50)); the credits show it too
+splash: {
+        jsr boxScreen
+        ldx #<splashBox
+        ldy #>splashBox
+        jsr boxOf
+        ldx #<splashText
+        ldy #>splashText
+        jsr print
+        jmp waitKey
+}
+.label credPage = splash
+splashBox: .byte 7, 7, 27, 11
+splashText:
+        .byte 9, 8, TXT_COL
+        .text "     APOGEE SOFTWARE"
+        .byte 0, 10, 8, TXT_COL
+        .text "       PRODUCTIONS"
+        .byte 0, 11, 8, TXT_COL
+        .text "          - - -"
+        .byte 0, 12, 8, TXT_COL
+        .text "       A GAME BY"
+        .byte 0, 13, 8, TXT_COL
+        .text "      TODD REPLOGLE"
+        .byte 0, 14, 8, TXT_COL
+        .text "        VERSION 2.0"
+        .byte 0, 15, 8, TXT_COL
+        .text "     COPYRIGHT (C) 1991"
         .byte 0, $ff
 
 // the packed title picture (tools/kla_pack.py); klaTitle itself sits in the
 // high block at $e000, see the end of duke.asm
 .var klaBin = LoadBinary("assets/pc/titel_mc.bin")
+// the faces of the speeches (talk.asm): BADGUY.DN1 and DUKE.DN1
+.var protonBin = LoadBinary("assets/pc/badguy_mc.bin")
+picProton:
+        .fill protonBin.getSize(), protonBin.get(i)
+.var dukeBin = LoadBinary("assets/pc/duke_mc.bin")
+picDuke:
+        .fill dukeBin.getSize(), dukeBin.get(i)
 
 // ---------------------------------------------------------------------
-// before each level: the original episode card, the meeting with
-// Dr. Proton and the messages of the intermezzos
+// before each level. A new game (level 0) begins as on the pc: Dr. Proton
+// (BADGUY.DN1) and Duke (DUKE.DN1) speak. Before the other levels: the
+// messages of the intermezzos.
 cardScreen: {
         Mark($93)               // the card begins
-        jsr textMode
         jsr musicStop
         ldx level
         bne other
-        ldx #<missionCard
-        ldy #>missionCard
-        jsr print
-        jsr waitKey
         jmp dialogues
-other:  cpx #1
-        ldx #<cut1
+other:  jsr textMode
+        ldx #<cut1              // before level 2 the first message, then the second
         ldy #>cut1
+        lda level
+        cmp #1
         beq shown
         ldx #<cut2
         ldy #>cut2
@@ -825,7 +911,7 @@ dialogues: {
         lda #0
         ldx #<talk1
         ldy #>talk1
-        jsr say
+        jsr say                 // talk.asm: the face, the box, the text
         lda #1
         ldx #<talk2
         ldy #>talk2
@@ -833,62 +919,6 @@ dialogues: {
         Mark($96)
         rts
 }
-
-// one speech: A = who speaks (0 Dr. Proton, 1 Duke), X/Y = the lines
-// (centLines format). On the pc the speaker's face (BADGUY.DN1 or
-// DUKE.DN1) stands next to the text; here the name does, for now.
-say: {
-        stx sayP
-        sty sayP+1
-        pha
-        jsr clrScr              // (uses X)
-        pla
-        asl
-        tax
-        lda whoTab+1,x
-        tay
-        lda whoTab,x
-        tax
-        jsr print               // the speaker's name
-        lda sayP
-        sta txP
-        lda sayP+1
-        sta txP+1
-        ldx #11
-        lda #15
-        jsr centLines
-        jmp waitKey
-sayP:   .word 0
-}
-whoTab: .word whoProton, whoDuke
-whoProton:
-        .byte 8, 14, 10
-        .text "DR. PROTON:"
-        .byte 0, $ff
-whoDuke:
-        .byte 8, 17, 7
-        .text "DUKE:"
-        .byte 0, $ff
-missionCard:
-        .byte 2, 0, 15
-        .text "      EPISODE ONE:  SHRAPNEL CITY       "
-        .byte 0, 3, 0, 15
-        .text "  YOUR MISSION AS DUKE NUKUM:  A PLANE  "
-        .byte 0, 4, 0, 15
-        .text " WILL FLY OVER DR. PROTON'S SIEGED CITY "
-        .byte 0, 5, 0, 15
-        .text "   AND DROP DUKE ON A HUGE SKYSCRAPER.  "
-        .byte 0, 6, 0, 15
-        .text " DUKE MUST PROCEED TO DR. PROTON'S WELL "
-        .byte 0, 7, 0, 15
-        .text " GUARDED HIDEOUT BELIEVED TO BE HIDDEN  "
-        .byte 0, 8, 0, 15
-        .text "  DEEP UNDERGROUND. DR. PROTON MUST BE  "
-        .byte 0, 9, 0, 15
-        .text "    STOPPED OR THE WORLD IS DOOMED!     "
-        .byte 0, 11, 0, 15
-        .text "             PRESS ANY KEY.             "
-        .byte 0, $ff
 pressAny:
         .byte 20, 13, 15
         .text "PRESS ANY KEY."
@@ -1077,48 +1107,6 @@ order2:
         .text "             PRESS ANY KEY.             "
         .byte 0, $ff
 
-// the in-game help of the original, with a note about the joystick
-instrPage: {
-        jsr textMode
-        ldx #<instrText
-        ldy #>instrText
-        jsr print
-        jsr waitKey
-        rts
-}
-instrText:
-        .byte 2, 0, 7
-        .text "      DUKE HELP MENU"
-        .byte 0, 3, 0, 7
-        .text "      --------------"
-        .byte 0, 4, 0, 15
-        .text "      S)AVE A GAME"
-        .byte 0, 5, 0, 15
-        .text "      I)NSTRUCTIONS"
-        .byte 0, 6, 0, 15
-        .text "      G)AME SETUP"
-        .byte 0, 7, 0, 15
-        .text "      H)IGH SCORES"
-        .byte 0, 8, 0, 15
-        .text "    F10) RESTART LEVEL"
-        .byte 0, 10, 0, 15
-        .text "IMPORTANT KEYS:"
-        .byte 0, 11, 0, 15
-        .text "  CTRL - JUMP"
-        .byte 0, 12, 0, 15
-        .text "  ALT  - FIRE"
-        .byte 0, 13, 0, 15
-        .text "  CURSOR KEYS - MOVE MAN"
-        .byte 0, 14, 0, 15
-        .text "  UP CURSOR - ACTION KEY"
-        .byte 0, 16, 0, 12
-        .text "C64: JOYSTICK 2 OR CURSOR KEYS,"
-        .byte 0, 17, 0, 12
-        .text "SPACE FIRES, CTRL JUMPS. NO SAVE YET."
-        .byte 0, 19, 0, 15
-        .text "             PRESS ANY KEY.             "
-        .byte 0, $ff
-
 // the hall of fame; without disk saving a list of one
 highPage: {
         jsr textMode
@@ -1160,33 +1148,6 @@ highText:
         .text "----------"
         .byte 0, 6, 8, 15
         .text "1. DUKE NUKUM"
-        .byte 0, $ff
-
-credPage: {
-        jsr textMode
-        ldx #<credText
-        ldy #>credText
-        jsr print
-        jsr waitKey
-        rts
-}
-credText:
-        .byte 8, 0, 15
-        .text "     APOGEE SOFTWARE    "
-        .byte 0, 9, 0, 15
-        .text "       PRODUCTIONS      "
-        .byte 0, 10, 0, 15
-        .text "          - - -         "
-        .byte 0, 11, 0, 15
-        .text "        A GAME BY       "
-        .byte 0, 12, 0, 15
-        .text "      TODD REPLOGLE     "
-        .byte 0, 13, 0, 15
-        .text "       VERSION 2.0      "
-        .byte 0, 14, 0, 15
-        .text "   COPYRIGHT  (C) 1991  "
-        .byte 0, 20, 0, 15
-        .text "             PRESS ANY KEY.             "
         .byte 0, $ff
 
 // after a level: a bonus for the health left

@@ -40,6 +40,7 @@
 .label TILEBL   = TILES+$80
 .label TILEBR   = TILES+$c0
 .label COLTAB   = TILES+$100    // colour RAM value per character code
+.label PIC      = $6000         // a picture's bitmap (title, faces): over MAP and TILES
 
 // zero page
 .label camXL    = $10           // camera in pixels
@@ -236,6 +237,8 @@ play: {
         sta $d011
         sta $d015
         sta $d01a
+        sta $d020               // black: a picture before may have set another
+        sta $d021
         cli
         ldx #0                  // the HUD sprites
         txa
@@ -444,6 +447,7 @@ profMax: .word 0, 0
 
 #import "player.asm"
 #import "actors.asm"
+#import "talk.asm"
 
 // ---------------------------------------------------------------------
 // raster IRQs: under the playfield the HUD and the sound; at the frame

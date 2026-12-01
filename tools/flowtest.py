@@ -4,8 +4,9 @@
     python3 tools/flowtest.py                 # build/duke.prg, screenshots in build/flow/
     python3 tools/flowtest.py andere.prg
 
-Verhaal (3 pagina's) -> titelplaatje -> menu -> S -> missiekaart -> Dr. Proton -> Duke -> spel
--> game over (quit = 2 via de monitor) -> titel -> menu -> tweede spel.
+Apogee-vak -> titelplaatje -> hoofdmenu -> S -> Dr. Proton (gezicht + tekstvak) -> Duke -> spel
+-> game over (quit = 2 via de monitor) -> titel -> F1 (verhaal, 3 pagina's) -> menu -> S -> tweede spel.
+Dat is de opstartvolgorde van de pc-versie (zie DUKE.md).
 
 Wat elke stap controleert, staat in CHECKS hieronder. Het spel tekent op $4800 (niet $0400): het
 scherm wordt daar gelezen en als tekst vergeleken. Toetsen gaan via de KERNAL-buffer ($0277/$c6),
@@ -112,10 +113,19 @@ def text_has(c64, name, words):
     check(name, all(w in s for w in words), "scherm: " + " / ".join(l for l in s.splitlines() if l.strip())[:200])
 
 
+def speech(c64, name):
+    check(name + ": gezicht (bitmap aan)", c64.mem(0xD011)[0] & 0x20 != 0)
+    check(name + ": tekstsprites aan", c64.mem(0xD015)[0] == 0xFF)
+    ptr = c64.mem(0x4BF8)[0]
+    check(name + ": spritewijzers op de tekst", ptr in (48, 56), f"wijzer {ptr}")
+    check(name + ": tekst in de sprites", any(c64.mem(0x4C00, 256)), "sprites leeg")
+
+
 def in_game(c64, name):
     tiles = c64.mem(TILES, 4)
     check(name + ": tegeltabellen", tiles == [0, 4, 8, 12], f"{TILES:04x}: {tiles}")
     check(name + ": sprites aan", c64.mem(0xD015)[0] == 0xFF)
+    check(name + ": achtergrond zwart", c64.mem(0xD021)[0] & 0x0F == 0, f"$d021 = {c64.mem(0xD021)[0] & 15}")
     chars = set(c64.mem(0x4800, 880)) | set(c64.mem(0x4C00, 880))
     check(name + ": speelveld getekend", len(chars) > 8, f"{len(chars)} verschillende tekens")
     p1 = c64.mem(PXL, 2)
@@ -135,37 +145,46 @@ def main():
         while time.time() < end and "THE STORY" not in c64.screen():
             time.sleep(1)
         time.sleep(1)
-        text_has(c64, "verhaal 1", ["THE STORY", "DOCTOR PROTON"]); c64.shot("01_verhaal1")
-        c64.key(" ")
-        text_has(c64, "verhaal 2", ["DUKE NUKUM IS"])
-        c64.key(" ")
-        text_has(c64, "besturing", ["KEYBOARD CONTROLS"])
+        # the first page: the Apogee box
+        end = time.time() + 60
+        while time.time() < end and "TODD REPLOGLE" not in c64.screen():
+            time.sleep(1)
+        time.sleep(1)
+        text_has(c64, "Apogee-vak", ["APOGEE SOFTWARE", "TODD REPLOGLE", "VERSION 2.0"]); c64.shot("01_apogee")
         c64.key(" ")
         time.sleep(1.5)
         check("titelplaatje (bitmap aan)", c64.mem(0xD011)[0] & 0x20 != 0); c64.shot("02_titel")
         c64.key(" ")
-        text_has(c64, "hoofdmenu", ["DUKE MAIN MENU", "S)START A NEW GAME"]); c64.shot("03_menu")
+        text_has(c64, "hoofdmenu", ["DUKE MAIN MENU", "S)TART A NEW GAME", "APOGEE SOFTWARE PRODUCTIONS"])
+        c64.shot("03_menu")
         c64.key("S")
-        text_has(c64, "missiekaart", ["EPISODE ONE:  SHRAPNEL CITY"])
+        time.sleep(1)
+        speech(c64, "Dr. Proton"); c64.shot("04_proton")
         c64.key(" ")
-        text_has(c64, "gesprek Dr. Proton", ["DR. PROTON:", "PITIFUL"]); c64.shot("04_proton")
-        c64.key(" ")
-        text_has(c64, "gesprek Duke", ["DUKE:", "OPRAH"])
+        time.sleep(1)
+        speech(c64, "Duke"); c64.shot("05_duke")
         c64.key(" ")
         time.sleep(3)
-        in_game(c64, "spel 1"); c64.shot("05_spel")
+        in_game(c64, "spel 1"); c64.shot("06_spel")
         c64.mon.run([f"> {QUIT:04x} 02"])
         time.sleep(3)
-        text_has(c64, "game over", ["GAME OVER"]); c64.shot("06_gameover")
+        text_has(c64, "game over", ["GAME OVER"]); c64.shot("07_gameover")
         c64.key(" ")
         time.sleep(1.5)
         check("titel na game over", c64.mem(0xD011)[0] & 0x20 != 0)
+        c64.key(chr(0x85))   # F1: the story, as on the pc
+        text_has(c64, "F1: verhaal 1", ["THE STORY", "DOCTOR PROTON"])
         c64.key(" ")
-        text_has(c64, "menu na game over", ["DUKE MAIN MENU"])
-        for k in "S   ":
+        text_has(c64, "verhaal 2", ["DUKE NUKUM IS"])
+        c64.key(" ")
+        text_has(c64, "besturing", ["KEYBOARD CONTROLS", "C64: JOYSTICK 2"])
+        c64.key(" ")
+        text_has(c64, "menu na de help", ["DUKE MAIN MENU"])
+        for k in "S  ":
             c64.key(k)
+            time.sleep(0.5)
         time.sleep(3)
-        in_game(c64, "spel 2 (na het titelplaatje)"); c64.shot("07_spel2")
+        in_game(c64, "spel 2 (na titel en gezichten)"); c64.shot("08_spel2")
     finally:
         c64.close()
     print("---")
