@@ -14,7 +14,8 @@ zoals c64run.py dat doet; de adressen van de spelvariabelen komen uit build/duke
 Exitcode 0 = alles goed, 1 = een controle faalde.
 
 Omgeving: C64RUN_DIR = de map met c64run.py (de skill c64-basic-v2), VICE = x64sc (c64run.py
-leest die zelf), DISK = een andere diskette. Werkt op macOS en Windows.
+leest die zelf), DISK = een andere diskette, VICE_EXTRA = extra opties voor VICE
+(bijv. "-ntsc"). Werkt op macOS en Windows.
 """
 import os
 import re
@@ -88,7 +89,7 @@ class C64:
         port = free_port()
         self.log = open(os.path.join(OUT, "vice.log"), "w")
         self.vice = subprocess.Popen(
-            [c64run.VICE, "-default", "+sound", "-warp", "-logfile", os.path.join(OUT, "vicelog.txt"),
+            [c64run.VICE, "-default", *os.environ.get("VICE_EXTRA", "").split(), "+sound", "-warp", "-logfile", os.path.join(OUT, "vicelog.txt"),
              "-remotemonitor", "-remotemonitoraddress", f"ip4://127.0.0.1:{port}",
              "-8", DISK, "-autostartprgmode", "1", "-autostart", PRG],
             stdout=self.log, stderr=self.log, **detached())

@@ -781,3 +781,29 @@ bewaren, en het werk aan het eind van het frame (HUD, animatie, vlammen).
 VERIFY-bouw (val, naar rechts, naar links): geen fouten. `build.py --alles`,
 `flowtest.py`, `keytest.py` en de slot-en-deurtest: goed. Nieuw testpatroon
 `:PAT=11` (naar links lopen en schieten).
+
+## NTSC (2026-12-02)
+
+Vraag: een NTSC-versie als aparte release.
+
+Wat er al was: `ntscCheck` (raster lijn 264 bestaat alleen op PAL) en de muziek die op NTSC elke
+6e frame overslaat. Het spel zelf liep op NTSC 60 frames per seconde, dus 20% te snel.
+
+Nu:
+* `irqFrame` telt op NTSC de nieuwe spelframes: na 5 zet hij `ntHold`. De hoofdlus doet dan eerst
+  het kleurgeheugen van het nieuwe beeld en wacht daarna één frame. Beeld, sprites en kleuren
+  blijven zo bij elkaar. Een frame dat te laat klaar was, telt als het overgeslagen frame.
+* `ntHold` ($be) en `ntCr` ($9f) staan in zeropage: de testbouw AUTO+VERIFY paste anders niet
+  meer onder de charset. FRAMELOG samen met HALT past niet meer (2 bytes te veel).
+* `flowtest.py`/`mechtest.py`: `VICE_EXTRA="-ntsc"` start VICE als NTSC-machine.
+
+Gemeten (VICE-stopwatch, 200 spelframes in level 1):
+
+| Scène | PAL | NTSC |
+|---|---|---|
+| stilstaan en schieten (`:PAT=10`) | 50,9 frames/s | 50,9 frames/s |
+| lopen en schieten, druk (`:PAT=1 :TX=55 :TY=26`) | 37 frames/s | 44 frames/s |
+
+Getest op PAL en NTSC: `flowtest.py` ALLES GOED, slot-en-deurtest goed, VERIFY (vallen en lopen)
+zonder fout, FRAMELOG: 0 te late HUD-IRQs. `keytest.py` (PAL) ALLES GOED. Niet op een echte
+NTSC-C64 getest.

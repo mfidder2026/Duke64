@@ -1,7 +1,7 @@
 # Duke64
 
 A port of **Duke Nukem** (Apogee, 1991, shareware episode 1 "Shrapnel City") to the Commodore 64,
-written in 6502 assembly for Kick Assembler 5.x. PAL, real C64 and VICE.
+written in 6502 assembly for Kick Assembler 5.x. PAL and NTSC, real C64 and VICE.
 
 The aim is to stay as close as possible to the PC game: its screens, texts, graphics and levels.
 The PC files used as reference are in `pc-original/`; what is known about their formats and the
@@ -51,7 +51,8 @@ The whole of level 1, PC and C64 side by side, and maps of all 12 levels are in
 ## Playing
 
 Start `build/duke.d64` in VICE (autostart) or `LOAD"*",8,1` on a C64. The game loads each level
-and the title picture from the disk, so the program alone is not enough.
+and the title picture from the disk, so the program alone is not enough. The same disk runs on
+PAL and NTSC machines (see "PAL and NTSC" below).
 
 | Input | What Duke does |
 |-------|----------------|
@@ -98,7 +99,8 @@ Python needs Pillow and numpy (`pip install pillow numpy`).
 
 `tools/flowtest.py` runs Apogee box -> title -> menu -> Dr. Proton -> Duke -> game -> game over
 -> title -> F1 help -> menu -> second game, checks each screen and the game state, and saves screenshots in
-`build/flow/`. Run it after every change to the screens or the memory map.
+`build/flow/`. Run it after every change to the screens or the memory map. With `VICE_EXTRA="-ntsc"`
+it (and `mechtest.py`) runs VICE as an NTSC machine.
 
 Test defines (`-define NAME` or `:NAME=value` for Kick Assembler):
 
@@ -113,6 +115,7 @@ Test defines (`-define NAME` or `:NAME=value` for Kick Assembler):
 - `VERIFY`: after every coarse scroll step the view is redrawn from the map and compared.
 - `FRAMELOG` (with `AUTO`): per frame the raster line where the work ended, and late HUD IRQs,
   in the tape buffer (`$0334-$03ff`, see `logTop` in `src/duke.asm`); `:LOGSKIP=n` skips the first n frames.
+  With `HALT` as well it no longer fits below the charset.
 - `TIMING`: the border shows the CPU time per frame. `PROFILE`: the most raster lines a frame
   took, in `profMax` (normal frames, then frames that rebuild the colour RAM).
 
@@ -166,6 +169,14 @@ slot 7 his jeans (hires, blue), each with its own x per frame; both are made fro
 `MAN*.DN1` by `tools/duke_c64.py` (`src/gen/duke.asm`). Slots 1-2 are his bullets, 3-6 the
 enemies (they take turns when there are more); explosions borrow slot 7. Under the playfield an IRQ
 reuses all 8 sprites for the HUD: 2 lines of 24 characters.
+
+**PAL and NTSC.** At the start `ntscCheck` looks for raster line 264, which only PAL has. An NTSC
+machine shows 60 frames a second with 263 lines of 65 cycles (17095 cycles a frame, PAL 19656). There
+the frame IRQ lets 5 game frames through and holds the 6th one for a frame (`ntHold`; the main loop
+does the colour RAM of the new frame first, then waits), so the game runs 50 frames a second as on PAL.
+A frame whose work ran late counts as the held one. The music skips every sixth frame. Measured in
+level 1: a quiet scene runs 50.9 game frames a second on both; walking and shooting in a busy part
+37 on PAL and 44 on NTSC (both have frames that run late there).
 
 **Sound.** A small music player with instruments, drums and text-written tracks
 (`src/sound.asm`). Music uses voices 1 and 2, sound effects voice 3.

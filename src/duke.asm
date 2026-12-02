@@ -70,6 +70,8 @@
 .label cy       = $15
 .label front    = $16           // the buffer shown: 0 = SCR0, 1 = SCR1
 .label frameF   = $17           // set by the frame IRQ
+.label ntHold   = $be           // NTSC: wait a frame before the next game frame
+.label ntCr     = $9f           // NTSC: new game frames before one holds
 .label colPend  = $18           // the buffers were swapped: rebuild the colour RAM
 .label held     = $19           // this frame rebuilt the colour RAM: no coarse step
 .label nD016    = $1a           // registers for the frame IRQ
@@ -346,6 +348,13 @@ loop:   lda frameF              // wait for the frame IRQ
 #if VERIFY
         jsr verify
 #endif
+!:      lda ntHold              // NTSC: this frame stays one frame more
+        beq !++
+        lda #0
+        sta ntHold
+        sta frameF
+!:      lda frameF
+        beq !-
 !:
 #if TIMING
         lda #5
@@ -613,7 +622,20 @@ irqFrame: {
         lda #>irqBot
         sta $ffff
         inc frameF
-        asl $d019
+        // NTSC, 60 frames a second: after 5 new game frames the next one
+        // stays a frame more, so the game runs 50 frames a second as on PAL.
+        // A frame whose work was late (frameF was not 0) counts as that one.
+        lda ntsc
+        beq out
+        lda frameF
+        cmp #1
+        bne late
+        dec ntCr
+        bpl out
+        inc ntHold
+late:   lda #5
+        sta ntCr
+out:    asl $d019
         pla
         rti
 }
