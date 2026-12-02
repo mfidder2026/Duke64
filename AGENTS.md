@@ -40,3 +40,15 @@ Kopieer `build.sh` niet naar deze map: een kopie vindt KickAss.jar niet. Moet he
 
 Meldt `build.sh` dat er geen werkende Java is, of `c64run.py` dat VICE ontbreekt: zeg dat tegen de gebruiker en
 installeer niets zelf.
+
+## Op Windows (FIW-DEV-001)
+
+Daar is geen zsh, dus `build.sh` draait niet. Bouw met `python tools/build.py`. Dat doet dezelfde stappen: de
+syntax-check en KickAss. Met `--alles` maakt het ook alle levels en `build/duke.d64`. De gereedschappen vindt het
+via omgevingsvariabelen (README, "Building on Windows"): `JAVA_EXE`, `KICKASS_JAR`, `CHECKER`, `VICE`, `C1541`,
+`C64RUN_DIR`. Zet daar ook `PYTHONUTF8=1`. De tests (`tools/flowtest.py`, `keytest.py`, `mechtest.py`) werken er
+ook. De paden op die machine staan hieronder; ze worden daar ingevuld.
+
+```text
+(nog in te vullen op FIW-DEV-001)
+```

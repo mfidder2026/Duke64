@@ -556,7 +556,7 @@ schoenen van level 5 gelden voor de levels erna.
 | 4 | ja | 106 / 106 | |
 | 5 | ja (schoenen) | 43 / 53 | |
 | 6 | ja (schoenen) | 198 / 198 | |
-| 7 | **nee** | 42 / 48 | groene sleutel in een kamer onder raketten; de route erheen niet gevonden |
+| 7 | **nee** | 42 / 48 | groene sleutel in een dicht kamertje onder de rakettenhal; route niet gevonden (geen haken nodig, zie hieronder) |
 | 8 | **nee** | 56 / 84 | grijphaken (aan roosterplafonds hangen) zitten nog niet in de engine |
 | 9 | **nee** | 14 / 61 | niet uitgezocht |
 | A | **nee** | 6 / 42 | niet uitgezocht |
@@ -591,6 +591,54 @@ na. Wat ze niet nadoet, kan op de C64 anders uitvallen:
   Dr. Proton, de wind van de ventilatoren, de gang-bonussen;
 - het water spiegelt niet; de robohand werkt niet (ook op de pc niet);
 - levels 7, 9 en A uitzoeken: de uitgang is nog niet bereikbaar.
+
+## Level 7 uitgezocht, tools ook voor Windows (2026-12-02)
+
+**De kaart als tekst:** `tools/levelcheck.py <n>` schrijft nu ook `build/levelN_kaart.txt`: de
+hele kaart, één teken per tegel, met de kolomnummers erboven. Zo zie je wat de weg verspert.
+- `o` bereikt, `#` muur, `.` lucht;
+- `E` uitgang, `D` deur, `K` sleutel, `L` slot, `F` krachtveld, `S` kaartlezer, `T` teleporter;
+- `R` raket, `=` band, `^` lift, `p` voorwerp, `~` roosterplafond (grijphaken);
+- een kleine letter: Duke komt er.
+
+**Level 7 (bestand 7):** de uitgang is nog niet te halen. Wat de kaart laat zien:
+- De uitgang `EE` (kolom 78-79, rij 60-61) zit achter groene deuren (kolom 74, rij 56-61).
+  Het groene slot (72,60) haalt Duke wel.
+- De groene sleutel (9,47) ligt in een kamertje: rij 45-47, kolom 7-12. Rij 44 en rij 48 zijn
+  muur, en de muur in kolom 13-14 sluit het af.
+- Boven dat kamertje staat een hal (rij 36-43, kolom 10-33) met vier raketten (kolom 11, 15, 19
+  en 23, rij 41-43). Via kolom 25-33 sluit de hal aan op het stuk kolom 15-33, rij 45-52. Daar
+  komt Duke nergens.
+- Wat Duke wél haalt: de grote zaal (kolom 6-33, rij 49-70) met banden op rij 59 en 63, de lift
+  (41,71) omhoog door kolom 38-41, en de teleporters (33,31) en (50,70).
+- In de zaal zitten roosterrichels `~` op (13,53) en (32-33,53). Maar de grijphaken liggen pas
+  in level 8 (77,73) en level C (104,44), dus level 7 moet zonder kunnen. De route is nog niet
+  gevonden. Kandidaten: een muur waar je doorheen loopt (zoals 0x1800 in level 1), de wind van
+  de ventilatoren, of een raket die een gat schiet.
+- Per pc-level (geteld in `WORLDAL*.DN1`): springschoenen in 5 en C; grijphaken in 8 en C;
+  roostertegels in 7 (32), 8 (198), A (27), B (92) en C (52).
+- Grijphaken voor de engine (re-Duke `duke.js`): grijpen kan aan tegels vanaf 0x2EE0 en aan
+  0x1B80-0x1CA0. Een sprong tegen zo'n rooster laat Duke hangen. Omhoog klimt 48 px als er 2
+  tegels ruimte is; omlaag laat los.
+
+**Testen in VICE:**
+- `warp off` in de monitor zet warp écht uit; `resourceset WarpMode 0` doet niets zolang de
+  C64 loopt. Met `warp off` loopt het spel weer 50 beelden per seconde, en kun je meekijken.
+- `tools/mechtest.py` vervangt de losse testscriptjes. Het start een testbouw, wacht tot
+  Duke op zijn plek staat, zet warp uit en leest een paar keer variabelen en tegels, met
+  screenshots in `build/play/`. In de hulptekst staan de recepten voor slot en deur,
+  uitgang, brug, lift, dynamiet, rekentijd en een vast beeld (HALT).
+- Opnieuw getest: slot en deur in level 1 (keys 1 → 0, deur 124 → 15, Duke loopt erdoor).
+
+**Bouwen zonder zsh (Windows):** `python tools/build.py` doet wat `build.sh` doet: de
+syntax-check en Kick Assembler. Met `--alles` maakt het ook alle levels en de diskette. Het vindt
+Java, KickAss.jar, de checker, VICE en c1541 via omgevingsvariabelen (README, "Building on
+Windows"). Op de Mac maakt het hetzelfde `duke.prg` als `build.sh`.
+- `tools/flowtest.py` start en stopt VICE nu zonder `/bin/sh`. De waakhond is een tweede Python
+  die na 300 s VICE en wat het startte afsluit (Windows: `taskkill /T`).
+- `tools/mkdisk.py` zoekt c1541 via `C1541`, dan naast `VICE`, dan in de VICE-map op de Mac, en
+  dan op het PATH.
+- Op Windows `PYTHONUTF8=1` zetten: de bronnen bevatten é en ë.
 
 ## Doorlichting 2026-12-01: gevonden en hersteld
 

@@ -18,13 +18,11 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRG = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "build", "keytest", "duke.prg"))
-FLOW = os.path.join(ROOT, "tools", "flowtest.py")
 
-# the helpers of flowtest.py (C64, symbols), without its test run
-sys.argv = [FLOW, PRG]
-g = {"__file__": FLOW, "__name__": "flowtest_helpers"}
-exec(compile(open(FLOW).read().split("\nfailed = []")[0], FLOW, "exec"), g)
-C64, SYM = g["C64"], g["SYM"]
+# the helpers of flowtest.py (C64, symbols); it reads the prg from sys.argv
+sys.argv = [sys.argv[0], PRG]
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from flowtest import C64, SYM  # noqa: E402
 
 KFAKE = SYM["kFake"]
 PRESSED = SYM.get("pressed", 0x3C)

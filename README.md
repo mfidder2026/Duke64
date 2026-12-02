@@ -50,6 +50,29 @@ python3 tools/mkdisk.py             # the disk: build/duke.d64 (DUKE, TITLE, L1 
 python3 tools/flowtest.py           # play the whole game flow in VICE and check every step
 ```
 
+### Building on Windows (or anywhere without zsh)
+
+`tools/build.py` does the same steps as `build.sh` (syntax check, Kick Assembler) in Python and
+finds its tools through environment variables:
+
+```bash
+python tools/build.py               # build/duke.prg, build/duke.vs
+python tools/build.py --alles       # also all levels and build/duke.d64
+python tools/build.py --out build/auto -define AUTO :PAT=6 :TX=40 :TY=35 :GIVE=1
+```
+
+| Variable | What |
+|---|---|
+| `JAVA_EXE` | java from a real JDK (else `JAVA_HOME`, then `java` on the PATH) |
+| `KICKASS_JAR` | `KickAss.jar` (else `.opencode/skills/c64-kickassembler/`, `~/Development/tools/KickAssembler/`) |
+| `CHECKER` | `c64_ka_syntax_checker.py` from the skill (without it: no syntax check) |
+| `VICE` | `x64sc` / `x64sc.exe`, read by `c64run.py` |
+| `C1541` | `c1541` / `c1541.exe` (else next to `VICE`, then the PATH) |
+| `C64RUN_DIR` | the folder with `c64run.py` (the c64-basic-v2 skill) |
+| `PYTHONUTF8=1` | on Windows: Python reads and writes the sources as UTF-8 |
+
+Python needs Pillow and numpy (`pip install pillow numpy`).
+
 `tools/flowtest.py` runs Apogee box -> title -> menu -> Dr. Proton -> Duke -> game -> game over
 -> title -> F1 help -> menu -> second game, checks each screen and the game state, and saves screenshots in
 `build/flow/`. Run it after every change to the screens or the memory map.
@@ -67,6 +90,10 @@ Test defines (`-define NAME` or `:NAME=value` for Kick Assembler):
 - `VERIFY`: after every coarse scroll step the view is redrawn from the map and compared.
 - `TIMING`: the border shows the CPU time per frame. `PROFILE`: the most raster lines a frame
   took, in `profMax` (normal frames, then frames that rebuild the colour RAM).
+
+`tools/mechtest.py` watches a test build in VICE: it waits until the game runs, turns warp off
+and prints variables and map tiles a few times, with screenshots in `build/play/`. Its help lists
+the recipes for the lock, exit, bridge, lift, dynamite, profile and halt tests.
 
 ## How it works
 
@@ -116,7 +143,7 @@ reuses all 8 sprites for the HUD: 2 lines of 24 characters.
 | `src/duke.asm` | start, memory map, game loop, IRQs, the scroll engine |
 | `src/player.asm` | Duke: keyboard and joystick, physics, camera |
 | `src/actors.asm` | bullets, enemies, pickups, locks and doors, damage, HUD |
-| `src/levels.asm` | the level table; `src/gen/level1*.asm` are made by `tools/pclevel.py` |
+| `src/levels.asm` | the level order, names, texts, map-row slots (`src/gen/fx.asm` is made by `tools/pclevel.py`) |
 | `src/level.asm` | unpacking a level (LZ), the map rows, changing tiles, moving characters |
 | `src/props.asm` | the collapsing bridge, lifts, flamethrowers, dynamite |
 | `src/disk.asm` | loading a level (and the title) from the disk |
@@ -128,6 +155,8 @@ reuses all 8 sprites for the HUD: 2 lines of 24 characters.
 | `tools/levelcheck.py` | can Duke reach the exit? (the jump physics of `player.asm` on the map) |
 | `tools/mkdisk.py`, `tools/enemies_c64.py` | the disk image; the enemy sprites |
 | `tools/flowtest.py`, `tools/keytest.py` | the game-flow test and the keyboard test in VICE |
+| `tools/mechtest.py` | watch a test build in VICE: variables, map tiles, screenshots |
+| `tools/build.py` | build without zsh (Windows): syntax check, Kick Assembler, levels, disk |
 | `tools/dn1.py`, `tools/worldal.py`, `tools/dn1_tekst.py`, `tools/lzexe_unpack.py` | reading the PC files: screens, level maps and tiles, texts, the packed EXE |
 | `tools/kla_pack.py`, `tools/lzpack.py` | pack a Koala picture (title, faces); the LZ packer |
 

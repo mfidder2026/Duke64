@@ -12,9 +12,13 @@ Wat elke stap controleert, staat in CHECKS hieronder. Het spel tekent op $4800 (
 scherm wordt daar gelezen en als tekst vergeleken. Toetsen gaan via de KERNAL-buffer ($0277/$c6),
 zoals c64run.py dat doet; de adressen van de spelvariabelen komen uit build/duke.vs.
 Exitcode 0 = alles goed, 1 = een controle faalde.
+
+Omgeving: C64RUN_DIR = de map met c64run.py (de skill c64-basic-v2), VICE = x64sc (c64run.py
+leest die zelf), DISK = een andere diskette. Werkt op macOS en Windows.
 """
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -44,13 +48,42 @@ def symbols(path):
     return sym
 
 
+# VICE is stopped together with everything it started; a watchdog (a second Python) does it
+# after 300 s if this script dies first. Works on macOS, Linux and Windows.
+WATCHDOG = ("import os, signal, subprocess, sys, time\n"
+            "time.sleep(float(sys.argv[2]))\n"
+            "pid = int(sys.argv[1])\n"
+            "if os.name == 'nt':\n"
+            "    subprocess.run(['taskkill', '/F', '/T', '/PID', str(pid)], capture_output=True)\n"
+            "else:\n"
+            "    try: os.killpg(pid, signal.SIGKILL)\n"
+            "    except OSError: pass\n")
+
+
+def detached():
+    """Popen arguments for a process in its own group (killable as a whole)"""
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def kill_tree(pid):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 SYM = symbols(VS)
 QUIT = SYM.get("quit", 0x6E)
 PXL = SYM.get("pxL", 0x30)
 
 
 class C64:
-    def __init__(self):
+    def __init__(self, watchdog=300):
         os.makedirs(OUT, exist_ok=True)
         port = free_port()
         self.log = open(os.path.join(OUT, "vice.log"), "w")
@@ -58,10 +91,10 @@ class C64:
             [c64run.VICE, "-default", "+sound", "-warp", "-logfile", os.path.join(OUT, "vicelog.txt"),
              "-remotemonitor", "-remotemonitoraddress", f"ip4://127.0.0.1:{port}",
              "-8", DISK, "-autostartprgmode", "1", "-autostart", PRG],
-            stdout=self.log, stderr=self.log, start_new_session=True)
+            stdout=self.log, stderr=self.log, **detached())
         # the watchdog outlives this script if it is killed
-        subprocess.Popen(["/bin/sh", "-c", f"sleep 300; kill -9 -{self.vice.pid} 2>/dev/null"],
-                         start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen([sys.executable, "-c", WATCHDOG, str(self.vice.pid), str(watchdog)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detached())
         self.mon = Monitor(port)
 
     def mem(self, addr, n=1):
@@ -99,7 +132,7 @@ class C64:
         except OSError:
             pass
         time.sleep(1)
-        subprocess.run(["/bin/sh", "-c", f"kill -9 -{self.vice.pid} 2>/dev/null"])
+        kill_tree(self.vice.pid)
 
 
 failed = []

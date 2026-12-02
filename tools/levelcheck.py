@@ -234,6 +234,38 @@ def check(n):
         d.rectangle([x * 16, y * 16, x * 16 + 15, y * 16 + 15], outline=(255, 255, 0, 255), width=2)
     out = os.path.join(ROOT, "build", "level%s_bereik.png" % pclevel.NAMES[n])
     Image.alpha_composite(im.convert("RGBA"), ov).convert("RGB").save(out)
+    # the whole map as text, to look for what blocks the way (build/levelN_kaart.txt):
+    # o reached, # solid, . air, E exit, D door, K key, L lock, F force field, S card slot,
+    # T teleporter, R rocket, = belt, ^ lift, p pickup, ~ grate ceiling (hooks)
+    sym = {F["exit"]: "E", F["tele"]: "T", F["rocket"]: "R", F["beltL"]: "=", F["beltR"]: "=",
+           F["lift"]: "^", F["slot"]: "S", F["ffield"]: "F", F["card"]: "C", F["boots"]: "b", F["hook"]: "h"}
+    for c in "RGBM":
+        sym[F["door" + c]] = "D"
+        sym[F["key" + c]] = "K"
+        sym[F["lock" + c]] = "L"
+    where = {}
+    for f, cs in cells_fx.items():
+        for c in cs:
+            where[c] = sym.get(f, "p" if 1 <= f <= F["balloon"] else where.get(c, None))
+    k = world(opened, bridge)
+    lines = []
+    for y in range(H):
+        row = ""
+        for x in range(W):
+            ch = where.get((x, y))
+            if ch is None:
+                v = lv.res[y][x]
+                if 0x2EE0 <= v < 0x3000 and k[y][x] == SOLID:
+                    ch = "~"
+                else:
+                    ch = "o" if (x, y) in touched else ("#" if k[y][x] == SOLID else ".")
+            elif (x, y) in touched:
+                ch = ch.lower() if ch.isupper() else ch
+            row += ch
+        lines.append("%2d %s" % (y, row))
+    head = "   " + "".join(str(x // 10 % 10) if x % 10 == 0 else " " for x in range(W))
+    open(os.path.join(ROOT, "build", "level%s_kaart.txt" % pclevel.NAMES[n]), "w").write(
+        head + "\n" + "\n".join(lines) + "\n")
     print("level %s: " % pclevel.NAMES[n] + "; ".join(report))
     if missed:
         print("   niet te halen:", " ".join("(%d,%d)" % c for c in missed))

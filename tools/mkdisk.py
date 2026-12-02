@@ -8,16 +8,34 @@ Op de diskette:
   TITLE   het ingepakte titelplaatje, laadadres $e000 (src/disk.asm laadt het terug als
           een level het overschreven heeft)
   L1..LC  de levels van de pc (tools/pclevel.py: build/levels/l1.prg ... lc.prg), laadadres $6000
-c1541 komt uit VICE (omgevingsvariabele C1541, anders naast c64run.py's x64sc).
+c1541 komt uit VICE: de omgevingsvariabele C1541, anders naast $VICE (x64sc), anders de
+VICE-map op de Mac, anders c1541 op het PATH (Windows: c1541.exe).
 Een ander prg (bijvoorbeeld een testbouw) als eerste bestand: python3 tools/mkdisk.py build/auto/duke.prg
 """
 import os
+import shutil
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VICE_BIN = os.path.join(os.path.expanduser("~"), "Development", "tools", "vice-arm64-gtk3-3.10", "bin")
-C1541 = os.environ.get("C1541", os.path.join(VICE_BIN, "c1541"))
+
+
+def find_c1541():
+    if os.environ.get("C1541"):
+        return os.environ["C1541"]
+    dirs = [os.path.dirname(os.environ["VICE"])] if os.environ.get("VICE") else []
+    for d in dirs + [VICE_BIN]:
+        for n in ("c1541", "c1541.exe"):
+            if os.path.isfile(os.path.join(d, n)):
+                return os.path.join(d, n)
+    found = shutil.which("c1541")
+    if not found:
+        sys.exit("c1541 niet gevonden: zet C1541=/pad/naar/c1541 (zit bij VICE)")
+    return found
+
+
+C1541 = find_c1541()
 NAMES = "123456789abc"
 
 
