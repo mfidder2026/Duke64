@@ -833,6 +833,9 @@ stand:  lda face
 .const BOXR = 180
 .const BOXT = 56
 .const BOXB = 104
+.const FALLCAM = 16              // vy from which the camera follows a fall at once
+.const PANICY  = 136             // him this low in the view: the camera at full speed
+camFast: .byte 0                  // 1: moveCam at 7 pixels a frame, steps every frame
 follow: {
         lda camXL
         sta nXL
@@ -871,19 +874,32 @@ left:   lda pxL
         lda pxH
         sbc #0
         sta nXH
-ydir:   lda pyL
+ydir:   lda #0
+        sta camFast
+        lda pyL
         sec
         sbc camYL
         sta wL
         lda pyH
         sbc camYH
         bmi up
-        bne dn
-        lda wL
-        cmp #BOXT
+        bne fdn
+        lda wL                  // falling near the bottom of the view (a long
+        cmp #PANICY             // fall): the camera runs, even if it shakes
+        bcc !+
+        ldy vy
+        beq !+
+        bmi !+
+        inc camFast
+!:      cmp #BOXT
         bcc up
-        cmp #BOXB+1
+        ldy vy                  // falling fast: the camera goes along at once,
+        bmi !+                  // him at the top of the box; it is slower than
+        cpy #FALLCAM            // he falls (CAMMAX)
+        bcs up
+!:      cmp #BOXB+1
         bcc clamp
+fdn:    inc camFast
 dn:     lda pyL
         sec
         sbc #BOXB
@@ -892,7 +908,7 @@ dn:     lda pyL
         sbc #0
         sta nYH
         jmp clamp
-up:     lda pyL
+up:     lda pyL                 // him at the top of the box
         sec
         sbc #BOXT
         sta nYL
@@ -942,6 +958,9 @@ off:    lda #0
 !:      lda sprY                // the body begins 11 lines higher: he is
         sec                     // 32 lines high, as on the pc
         sbc #11
+        cmp pMax                // no sprite may reach into the HUD: its
+        bcc hid                 // sprites would miss their line
+        lda #0
 hid:    sta spY
         lda frm
         clc
@@ -962,6 +981,9 @@ hid:    sta spY
 jhid:   lda #0
         beq jsetY
 jok:    lda sprY
+        cmp pMax
+        bcc jsetY
+        lda #0
 jsetY:  sta spY+7
         ldx frm
         lda dukeDXJ,x

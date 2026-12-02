@@ -88,6 +88,8 @@ Test defines (`-define NAME` or `:NAME=value` for Kick Assembler):
   not set up in this mode.
 - `MARKS`: progress markers at `$0348` for monitor scripts.
 - `VERIFY`: after every coarse scroll step the view is redrawn from the map and compared.
+- `FRAMELOG` (with `AUTO`): per frame the raster line where the work ended, and late HUD IRQs,
+  in the tape buffer (`$0334-$03ff`, see `logTop` in `src/duke.asm`); `:LOGSKIP=n` skips the first n frames.
 - `TIMING`: the border shows the CPU time per frame. `PROFILE`: the most raster lines a frame
   took, in `profMax` (normal frames, then frames that rebuild the colour RAM).
 
@@ -117,10 +119,19 @@ per row); empty rows and rows that never change share one. `src/disk.asm` loads 
 scrolled smoothly with `$d016`/`$d011` in all directions. When the camera crosses a character,
 an unrolled routine copies the shown screen buffer, shifted one character, into the other buffer,
 the new edge column or row is drawn from the map, and the buffers swap at the frame IRQ. The
-colour RAM (one colour per character code) is rebuilt in the next frame, ahead of the raster
-beam; in that frame the camera holds at the edge of a character. The camera moves at most 7
-pixels per frame. Measured in level 1 (`PROFILE`): at most about 305 of the 312 raster lines per
-frame, when Duke falls diagonally and the camera steps a character both ways at once.
+colour RAM (one colour per character code) moves with the screen (`src/colour.asm`): after a step
+down or sideways it is moved in four blocks of 6 rows, top to bottom, and only the new edge
+column and row are looked up; after a step up every colour is looked up again. When there is time
+left at the end of the step frame, the move starts there already, a few rows behind the raster
+beam; else it runs right after the swap, ahead of the beam. In the frame that does it the camera
+holds at the edge of a character. The camera moves at most 4 pixels per frame (an even 4 px
+fall instead of a 7,1,7,1 pattern), 7 when Duke is about to leave the screen at the bottom.
+Duke's sprites are hidden below the playfield, so they never reach into the HUD.
+
+`calcRegs` copies the sprite positions for the next frame with interrupts on, so the HUD IRQ is
+never delayed; only when the frame IRQ is near does it copy them with interrupts off. Enemies
+more than 64 pixels outside the view sleep for 4 to 7 frames (each its own count) instead of
+moving every frame.
 
 **Input.** The KERNAL is off. Keys come from a scan of the keyboard matrix (columns driven on
 port B, rows read on port A), set up once by `ciaKeys`. Port A also carries joystick 2, so every

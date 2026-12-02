@@ -545,6 +545,11 @@ rpMode: .byte 0
 // the camera to Duke and the whole view drawn into the hidden buffer,
 // which is shown next (the screen stays blank until its colours are in)
 jumpCam: {
+        lda #0                  // the camera jumps: every enemy is looked at
+        ldx #NE-1
+!:      sta eSl,x
+        dex
+        bpl !-
         lda pxL                 // him a little left of the centre
         sec
         sbc #150
@@ -587,6 +592,10 @@ jumpCam: {
         adc #1
         cmp #NROWS
         bne !-
+        lda #$ff                // colourStep: look every colour up
+        sta cDy
+        lda #0
+        sta cmDone
         lda #1
         sta colPend
         sta blank

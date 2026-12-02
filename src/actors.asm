@@ -48,7 +48,8 @@ nMSB:   .byte 0
 nMC:    .byte 0
 nExp:   .byte 0
 
-// copy the work sprites for the frame IRQ (called with interrupts off)
+// copy the work sprites for the frame IRQ (calcRegs: with the IRQs off
+// when the frame IRQ is near)
 spritesOut: {
         lda #0
         sta nMSB
@@ -123,6 +124,12 @@ spritesOut: {
 // place sprite slot X at the world position aX/aY (top left of the sprite)
 // with pointer aP, colour aC, multicolor aM; C = 1: off the screen, hidden
 place: {
+        jsr placePos
+        bcc placeSet
+        rts
+}
+// place without pointer, colour and multicolor: only the position
+placePos: {
         lda aXL
         sec
         sbc camXL
@@ -165,6 +172,15 @@ place: {
         cmp pMax
         bcs hide
         sta spY,x
+        clc
+        rts
+hide:   lda #0
+        sta spY,x
+        sec
+        rts
+}
+// the rest of place: pointer, colour and multicolor of slot X
+placeSet: {
         lda aP
         sta spP,x
         lda aC
@@ -172,10 +188,6 @@ place: {
         lda aM
         sta spM,x
         clc
-        rts
-hide:   lda #0
-        sta spY,x
-        sec
         rts
 }
 
@@ -657,8 +669,12 @@ el:     stx eI
         lda eT,x
         bne !+
         jmp en
+!:      lda eSl,x               // far away: looked at again in a few frames
+        beq !+
+        dec eSl,x
+        jmp en
 !:      lda eXL,x               // near the camera: camX-64 <= x < camX+384
-        sec
+        sec                     // (v = x - camX + 128: 64 <= v < 512)
         sbc camXL
         sta wL
         lda eXH,x
@@ -666,20 +682,25 @@ el:     stx eI
         sta wH
         lda wL
         clc
-        adc #64
+        adc #128
+        sta wL
         lda wH
         adc #0
-        bmi far
-        cmp #1
-        bcc ny
-        bne far
+        bmi vfar                // more than 64 pixels beyond: v < 0 or v >= 576
+        cmp #2
+        bcc x01
+        bne vfar
         lda wL
-        clc
-        adc #64
-        cmp #448-256
-        bcs far
+        cmp #64
+        bcs vfar
+        bcc far
+x01:    cmp #0
+        bne ny
+        lda wL
+        cmp #64
+        bcc far
 ny:     lda eYL,x               // and camY-48 <= y < camY+200
-        sec
+        sec                     // (v = y - camY + 112: 64 <= v < 312)
         sbc camYL
         sta wL
         lda eYH,x
@@ -687,14 +708,30 @@ ny:     lda eYL,x               // and camY-48 <= y < camY+200
         sta wH
         lda wL
         clc
-        adc #48
+        adc #112
         sta wL
         lda wH
         adc #0
-        bne far
+        bmi vfar                // more than 64 pixels beyond: v < 0 or v >= 376
+        cmp #1
+        bcc y0
+        bne vfar
         lda wL
-        cmp #248
+        cmp #312-256
         bcc near
+        cmp #376-256
+        bcs vfar
+        bcc far
+y0:     lda wL
+        cmp #64
+        bcs near
+        bcc far
+vfar:   cpx #NE-3               // (not a shot) it cannot come near in 8
+        bcs far                 // frames: the camera moves at most 7 pixels
+        txa                     // a frame and far enemies stand still. 4-7
+        and #3                  // frames, by its place in the list: they do
+        ora #4                  // not all wake up in the same frame
+        sta eSl,x
 far:    lda eT,x                // a shot far away is gone
         cmp #E_SHOT
         bne !+
@@ -751,10 +788,15 @@ assign: lda #3
         sta kc
 loop:   ldy k
         ldx cand,y
-        jsr enemyLook
-        ldx slot
-        jsr place
+        jsr enemyLook           // the position first: frame and colour only
+        ldx slot                // for one on the screen
+        jsr placePos
         bcs skip
+        ldy k
+        ldx cand,y
+        jsr enemyLook2
+        ldx slot
+        jsr placeSet
         inc slot
         lda slot
         cmp #7
@@ -868,6 +910,11 @@ enemyLook: {
         lda eYH,x
         sbc #0
         sta aYH
+        rts
+}
+// the rest of enemyLook: colour and frame of enemy X
+enemyLook2: {
+        ldy eT,x
         lda eCol,y
         ldy eF,x
         beq !+
@@ -915,8 +962,8 @@ set:    lda eFrm,y
         adc lkF
         sta aP
         rts
-lkF:    .byte 0
 }
+lkF:    .byte 0
 
 // a robot walks along the floor and turns at walls and edges. The small
 // one 7 of 8 frames (pc: 8 pixels every third of 16 steps a second), the

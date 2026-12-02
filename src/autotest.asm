@@ -18,6 +18,8 @@
         .byte 30,$ff, 60,$fe, 120,$ff, 255,$ff
     } else .if (PAT == 10) {        // stand and fire to the right (a dynamite box: :TX=66 :TY=35)
         .byte 30,$ff, 20,$ef, 255,$ff
+    } else .if (PAT == 11) {        // walk left, shooting
+        .byte 30,$ff, 250,$eb, 250,$eb, 250,$eb, 100,$ff
     } else {                        // 5 and others: stand still
         .byte 255,$ff
     }

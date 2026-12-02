@@ -737,3 +737,47 @@ vijanden: hun "1"-delen zijn nu lichtrood in plaats van oranje (ze worden later
 toch de techbots van de pc). Volgende stap als het nog dichterbij moet: een derde
 sprite (hires) voor gezicht en vest, maar die kost een vijand-slot.
 
+## Schokken en HUD-uitval (2026-12-02)
+
+Klacht: bij de val aan het begin van level 1 schokt het beeld, en bij lopen en
+schieten flikkert het soms en valt de score heel even weg.
+
+Oorzaken (gemeten met de nieuwe `FRAMELOG`-testbouw):
+* de HUD-IRQ (lijn 223) kwam soms te laat: `calcRegs` zette de sprites met `sei`
+  (zo'n 6 lijnen), en dan stonden de HUD-sprites pas na lijn 228 goed;
+* Duke's sprites konden onder het speelveld de HUD in lopen;
+* bij de val sprong de camera 7, 1, 7, 1 pixels per frame (de grove stap moest
+  steeds een frame wachten op het opnieuw opzoeken van het kleurgeheugen, ~240
+  lijnen);
+* lopen en schieten: een frame kost 200-230 lijnen, een stapframe ~330: te veel.
+
+Wat er veranderd is:
+* `calcRegs` zet de sprites met interrupts aan, behalve vlak voor de frame-IRQ:
+  0 te late HUD-IRQs in de metingen (was 23);
+* Duke's lijf en broek worden verborgen op of onder `pMax`;
+* `src/colour.asm`: na een grove stap omlaag of opzij schuift het kleurgeheugen
+  mee in vier blokken (lda/sta) en worden alleen de nieuwe rand-kolom en -rij
+  opgezocht. Is er aan het eind van het stapframe tijd over, dan begint dat al
+  daar (`colourEarly`);
+* de camera beweegt hoogstens 4 pixels per frame (`CAMMAX`), 7 alleen als Duke
+  onderaan uit beeld dreigt te vallen (`camFast`, `PANICY`); bij een snelle val
+  (`FALLCAM`) houdt de camera Duke boven in het kader;
+* vijanden die ver buiten beeld zijn slapen 4-7 frames (`eSl`, elk een eigen telling).
+
+Resultaat (velden voor 100/200 frames, gelijk = elk frame op tijd):
+
+| Situatie | Oud | Nieuw |
+|---|---|---|
+| val, 100 frames | 117,5 | 111,5 |
+| naar rechts lopen en schieten, 200 | 251,7 | 243,7 |
+| naar links lopen en schieten, 200 | 243,0 | 239,0 |
+
+De val loopt nu gelijkmatig 4 pixels per frame, alleen vlak voor de landing nog
+een paar te late frames. Lopen en schieten in drukke stukken: nog ongeveer een op
+de vier frames te laat (het stapframe). Verder versnellen kost geheugen: hoog zijn
+nog ~13 bytes vrij. Kandidaten: de muur/vloer-tests van de robots per tegelkolom
+bewaren, en het werk aan het eind van het frame (HUD, animatie, vlammen).
+
+VERIFY-bouw (val, naar rechts, naar links): geen fouten. `build.py --alles`,
+`flowtest.py`, `keytest.py` en de slot-en-deurtest: goed. Nieuw testpatroon
+`:PAT=11` (naar links lopen en schieten).

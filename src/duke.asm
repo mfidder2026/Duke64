@@ -40,6 +40,10 @@
 .const MC2_COL  = 11            // $d023: dark grey
 .const LBOT     = 55+21*8       // raster line under the playfield
 .const LFRAME   = 250           // raster line of the frame IRQ
+.const CAMMAX   = 4             // the camera's most pixels per frame: a coarse
+                                // step and the colour RAM after it take about two
+                                // frames, so at 4 it steps every other frame
+                                // and moves evenly (at 7 it went 7, 1, 7, 1)
 
 .label CHARSET  = $4000
 .label SCR0     = $4800
@@ -305,9 +309,20 @@ play: {
         asl $d019
         cli
         Mark($98)               // the game's IRQs run
+#if FRAMELOG
+        lda #0
+        sta LGI
+        sta LGFC
+        sta LGLST
+        sta LGLATE
+        sta LGSK
+#endif
 
 loop:   lda frameF              // wait for the frame IRQ
         beq loop
+#if FRAMELOG
+        jsr logTop
+#endif
 #if PROFILE
         jsr profStart
 #endif
@@ -318,9 +333,12 @@ loop:   lda frameF              // wait for the frame IRQ
         lda #0
         sta held
         lda colPend
-        beq !+
-        jsr colourFront         // starts right after the swap, ahead of the beam
-        lda #0
+        beq !++
+        lda cmDone              // moved already, at the end of the last frame?
+        bne !+
+        jsr colourStep          // starts right after the swap, ahead of the beam
+!:      lda #0
+        sta cmDone
         sta colPend
         sta blank
         lda #1
@@ -358,6 +376,9 @@ dt_halt: jmp dt_halt
 !:      jsr actorsUpdate
         jsr follow
         jsr moveCam
+#if FRAMELOG
+        LogLine(LOG2)
+#endif
         jsr spritePos
         lda held                // the HUD and the moving characters: not in
         ora colPend             // the frame of the colour RAM nor in one
@@ -369,6 +390,13 @@ dt_halt: jmp dt_halt
 #if TIMING
         lda #0
         sta $d020
+#endif
+        lda colPend             // a coarse step: the colour RAM moves in what
+        beq !+                  // is left of this frame, if the new buffer is
+        jsr colourEarly         // shown next
+!:
+#if FRAMELOG
+        jsr logEnd
 #endif
 #if PROFILE
         jsr profEnd
@@ -386,6 +414,68 @@ dt_halt: jmp dt_halt
 }
 
 nmi:    rti
+
+#if FRAMELOG
+.macro LogLine(page) {
+        ldx LGI
+        lda $d011
+        asl                     // bit 8 into C
+        lda $d012
+        ror                     // line / 2
+        sta page,x
+}
+// test: a log of the first LOGN frames of a level, per frame, in the tape
+// buffer (free: the KERNAL is off while playing; MARKS uses $0348)
+//  LOG0: frame IRQs since the last frame's start (1 = on time) | bit 6: the
+//        colour RAM frame (held)
+//  LOG2, LOG3: the raster line / 2 (bit 8 included) after moveCam and at the
+//        end of the frame's work
+//  :LOGSKIP=n leaves the first n frames out
+//  LGBOT: the line the HUD IRQ began on; LGLATE counts HUD IRQs that began
+//  on line 226 or later (too late for the HUD at HUDY), LGPC where the CPU
+//  was then
+.label LGI    = $0334
+.label LGSK   = $0335
+.label LGFC   = $0336
+.label LGLST  = $0337
+.label LGBOT  = $0338
+.label LGPC   = $0339           // 2 bytes
+.label LGLATE = $033b
+.const LOGN   = 58
+.label LOG0   = $0350
+.label LOG2   = LOG0+LOGN
+.label LOG3   = LOG2+LOGN
+.errorif LOG3+LOGN > $0400, "FRAMELOG: the log runs out of the tape buffer"
+.var LOGSKIP = cmdLineVars.containsKey("LOGSKIP") ? cmdLineVars.get("LOGSKIP").asNumber() : 0
+logTop: {
+        lda LGSK
+        cmp #LOGSKIP
+        bcs !+
+        inc LGSK
+        lda #0                  // not yet: the entries stay 0 and LGI stays
+        sta LGI
+!:      ldx LGI
+        lda LGFC
+        sec
+        sbc LGLST
+        sta LOG0,x
+        lda LGFC
+        sta LGLST
+        rts
+}
+logEnd: {
+        LogLine(LOG3)
+        lda LOG0,x
+        ldy held
+        beq !+
+        ora #$40
+!:      sta LOG0,x
+        cpx #LOGN-1       // the last entry: keep writing it
+        bcs !+
+        inc LGI
+!:      rts
+}
+#endif
 
 #if PROFILE
 // test: the most raster lines a frame's work took (profMax)
@@ -470,6 +560,19 @@ irqBot: {
         pha
         tya
         pha
+#if FRAMELOG
+        lda $d012
+        sta LGBOT
+        cmp #226
+        bcc !+
+        tsx                     // late: where was the CPU?
+        lda $0105,x
+        sta LGPC
+        lda $0106,x
+        sta LGPC+1
+        inc LGLATE
+!:
+#endif
         lda cD011
         ora #$40                // ECM with MCM: an invalid mode, black
         sta $d011
@@ -492,6 +595,9 @@ irqBot: {
 
 irqFrame: {
         pha
+#if FRAMELOG
+        inc LGFC
+#endif
         lda nD016
         sta $d016
         lda nD018
@@ -515,7 +621,24 @@ irqFrame: {
 // ---------------------------------------------------------------------
 // the registers for the next frame from the camera and the shown buffer
 calcRegs: {
-        lda camXL
+        // the sprite copy (spritesOut, about 6 raster lines) runs with the
+        // IRQs off only just before the frame IRQ, which reads the copy;
+        // anywhere else the HUD IRQ (line LBOT) must not wait for it, or the
+        // HUD sprites miss their line and the HUD drops out for a frame
+        lda $d011
+        bmi free                // past line 255: the frame IRQ has been
+        lda $d012
+        cmp #LFRAME-12
+        bcc free
+        cmp #LFRAME
+        bcs free
+        lda #1
+        sta cOff
+        bne regs
+free:   lda #0
+        sta cOff
+        jsr spritesOut
+regs:   lda camXL
         and #7
         eor #7
         ora #$10                // multicolor, 38 columns
@@ -536,11 +659,14 @@ calcRegs: {
         stx nD016
         sty nD011
         sta nD018
+        lda cOff
+        beq !+
         jsr spritesOut
-        lda #0
+!:      lda #0
         sta frameF
         cli
         rts
+cOff:   .byte 0
 }
 
 // nX/nY inside the level: 0 to MAXX/MAXY
@@ -614,7 +740,20 @@ coarseN: {
 // ---------------------------------------------------------------------
 // the camera to nX/nY; a coarse step shifts into the other buffer
 moveCam: {
-        // at most 7 pixels per frame: never more than one character per step
+        // at most CAMMAX pixels per frame, 7 with camFast (one character
+        // per step at most)
+        lda #CAMMAX
+        ldx camFast
+        beq !+
+        lda #7
+!:      sta cmx
+        clc
+        adc #1
+        sta cm1
+        lda #0
+        sec
+        sbc cmx
+        sta cmn
         lda nXL
         sec
         sbc camXL
@@ -624,11 +763,11 @@ moveCam: {
         bmi xn
         bne xp
         lda tmp
-        cmp #8
+        cmp cm1
         bcc yc
 xp:     lda camXL
         clc
-        adc #7
+        adc cmx
         sta nXL
         lda camXH
         adc #0
@@ -637,11 +776,11 @@ xp:     lda camXL
 xn:     cmp #$ff
         bne xm
         lda tmp
-        cmp #$f9
+        cmp cmn
         bcs yc
 xm:     lda camXL
         sec
-        sbc #7
+        sbc cmx
         sta nXL
         lda camXH
         sbc #0
@@ -655,11 +794,11 @@ yc:     lda nYL
         bmi yn
         bne yp
         lda tmp
-        cmp #8
+        cmp cm1
         bcc cc
 yp:     lda camYL
         clc
-        adc #7
+        adc cmx
         sta nYL
         lda camYH
         adc #0
@@ -668,11 +807,11 @@ yp:     lda camYL
 yn:     cmp #$ff
         bne ym
         lda tmp
-        cmp #$f9
+        cmp cmn
         bcs cc
 ym:     lda camYL
         sec
-        sbc #7
+        sbc cmx
         sta nYL
         lda camYH
         sbc #0
@@ -680,6 +819,8 @@ ym:     lda camYL
 cc:     jsr coarseN
         lda held                // the colour RAM was rebuilt this frame: no coarse
         beq go                  // step, the camera stops at the edge of the character
+        lda camFast             // (unless it has to run: then this frame takes
+        bne go                  // longer)
         lda ncx
         cmp cx
         beq hy
@@ -755,7 +896,13 @@ ny:     lda ddy
         jmp sw
 up:     lda #0
         jsr drawRow
-sw:     lda front
+sw:     lda ddx                 // for colourStep
+        sta cDx
+        lda ddy
+        sta cDy
+        lda #0
+        sta cmDone
+        lda front
         eor #1
         sta front
         lda #1
@@ -771,6 +918,9 @@ accept: lda nXL
         rts
 }
 sj:     jmp $ffff
+cmx:    .byte 0                 // moveCam: the most pixels this frame
+cm1:    .byte 0                 // cmx + 1
+cmn:    .byte 0                 // -cmx
 
 // A/Y = A * 8 + X (a character position in pixels)
 edge: {
@@ -1105,6 +1255,8 @@ rowHi:  .fill NROWS, >(i*40)
 #import "disk.asm"
 #import "screens.asm"
 #import "sound.asm"
+#import "colour.asm"
+eSl:    .fill NE, 0             // actors.asm: frames an enemy far away is not looked at
 .errorif * > $d000, "code and data run into the I/O area: $" + toHexString(*)
 .errorif LVTAB + TABSIZE > HIROWS, "LVTAB runs into the map rows at HIROWS"
 
