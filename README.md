@@ -25,6 +25,29 @@ progress of the port is in [DUKE.md](DUKE.md).
 The scroll engine comes from an earlier original game in this repository; its levels, bosses and
 items have been removed.
 
+## Screenshots
+
+Taken in VICE (PAL) from the current build.
+
+**Intro.** The Apogee box, the title picture (`DN.DN1`), the main menu, and the story at the
+start of a new game, with Dr. Proton (`BADGUY.DN1`) and Duke (`DUKE.DN1`):
+
+| | |
+|---|---|
+| ![Apogee box](docs/screens/01_apogee.png) | ![Title picture](docs/screens/02_title.png) |
+| ![Main menu](docs/screens/03_menu.png) | ![Dr. Proton](docs/screens/04_proton.png) |
+| ![Duke](docs/screens/05_duke.png) | |
+
+**Playing.** Level 1 at the start and further on, and two later levels:
+
+| | |
+|---|---|
+| ![Level 1, start](docs/screens/06_level1_start.png) | ![Level 1](docs/screens/07_level1.png) |
+| ![Level 2](docs/screens/08_level2.png) | ![Level 4](docs/screens/09_level4.png) |
+
+The whole of level 1, PC and C64 side by side, and maps of all 12 levels are in
+[`docs/niveaus/`](docs/niveaus/) (`level1_pc.png`, `level1_c64.png`, `level*_c64.png`).
+
 ## Playing
 
 Start `build/duke.d64` in VICE (autostart) or `LOAD"*",8,1` on a C64. The game loads each level
