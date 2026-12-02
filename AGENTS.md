@@ -50,5 +50,16 @@ via omgevingsvariabelen (README, "Building on Windows"): `JAVA_EXE`, `KICKASS_JA
 ook. De paden op die machine staan hieronder; ze worden daar ingevuld.
 
 ```text
-(nog in te vullen op FIW-DEV-001)
+JAVA_EXE=C:\Program Files\Eclipse Adoptium\jre-21.0.13.10002-hotspot\bin\java.exe   (een JRE; genoeg voor KickAss)
+KICKASS_JAR=C:\Development\C64\kick\KickAss.jar
+VICE=C:\Development\C64\vice\bin\x64sc.exe
+C1541=C:\Development\C64\vice\bin\c1541.exe
+PYTHONUTF8=1
+CHECKER=C:\Development\C64\skills\c64_kickass_ai_skillset\c64_ka_syntax_checker.py
+C64RUN_DIR=C:\Development\C64\skills\c64_basic_ai_skillset
 ```
+
+De skills zijn clones van github.com/mfidder2026/c64_kickass_ai_skillset (master, met `SKILL.md`) en
+github.com/mfidder2026/c64_basic_ai_skillset (main, met `c64run.py`). Getest op 2 december 2026: `build.py --alles`,
+`flowtest.py`, `keytest.py` en de slot-en-deurtest van `mechtest.py` geven ALLES GOED / het goede resultaat, en VICE
+wordt netjes afgesloten.
