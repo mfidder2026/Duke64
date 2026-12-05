@@ -116,9 +116,9 @@ K_AIR, K_SOLID = 0, 1
 FX = OrderedDict((n, i) for i, n in enumerate((
     "none", "football", "soda", "floppy", "joystick", "phase", "turkey", "molecule",
     "keyR", "keyG", "keyB", "keyM", "letD", "letU", "letK", "letE", "balloon",
-    "card", "boots", "hook", "ammo",
+    "card", "boots", "hook", "ammo", "robo",
     "exit", "hurt", "lockR", "lockG", "lockB", "lockM", "doorR", "doorG", "doorB", "doorM",
-    "camera", "bridge", "lift", "dyna", "slot", "ffield", "tele", "beltL", "beltR", "rocket")))
+    "camera", "bridge", "lift", "dyna", "slot", "rslot", "ffield", "tele", "beltL", "beltR", "rocket")))
 
 # pickups: (graphic, fx); a box turns into its pickup when shot
 ITEM = {
@@ -138,6 +138,7 @@ ITEM = {
     "boots": (("OBJECT0", 10), "boots"),
     "hook": (("OBJECT0", 18), "hook"),
     "ammo": (("OBJECT0", 43), "ammo"),
+    "robo": (("OBJECT1", 13), "robo"),
     "D": (("OBJECT2", 18), "letD"),
     "U": (("OBJECT2", 19), "letU"),
     "K": (("OBJECT2", 20), "letK"),
@@ -150,7 +151,7 @@ BOX = {0x3000: (GREY, None), 0x3012: (GREY, "dynamite"), 0x3029: (GREY, "molecul
        0x302D: (BLUE, "flag"), 0x302E: (BLUE, "radio"),
        0x3037: (GREY, "D"), 0x3038: (GREY, "U"), 0x3039: (GREY, "K"), 0x303A: (GREY, "E"),
        0x3006: (GREY, "boots"), 0x3008: (GREY, "hook"), 0x300F: (GREY, "ammo"), 0x3033: (GREY, "card"),
-       0x3020: (GREY, None)}
+       0x3020: (GREY, "robo")}
 LOOSE = {0x3050: "football", 0x3051: "turkey", 0x3052: "soda", 0x3053: "floppy", 0x3054: "joystick",
          0x3055: "flag", 0x3056: "radio", 0x3044: "keyR", 0x3045: "keyG", 0x3046: "keyB", 0x3047: "keyM"}
 # enemies: the E_ types of src/actors.asm; the others are not in the engine yet and are left out
@@ -198,6 +199,7 @@ class Level:
         self.teles = []         # (x, y, code): the cell Duke stands in to teleport
         self.rockets = []       # (x, y): a rocket's lowest cell
         self.flames = []        # (x, y, direction, 3 background tiles, 3 flame tiles)
+        self.girders = []       # (first col, row, end col): the red girder the robohand slot lays
         self.spawn = None
         self.left_out = Counter()
         self.letters = 0
@@ -357,8 +359,19 @@ class Level:
                         at(x + dx, y, self.tile(("fin", g, b), over(self.under(b), "OBJECT0", g),
                                                 after=self.plain(b)))
                     self.rockets.append((x, y))
-                elif v in (0x3014, 0x3028, 0x303D, 0x3035, 0x3036, 0x3041):
-                    pass                            # water, windows, robohand slot, girder, Proton's screen
+                elif v == 0x3035:                   # robohand slot: up with the robohand lays the girder
+                    at(x, y, self.tile(("rslot", bgv), over(self.under(bgv), "OBJECT2", 14), fx="rslot",
+                                       after=self.tile(("rslotOn", bgv), over(self.under(bgv), "OBJECT2", 15))))
+                elif v == 0x3036:                   # red girder: its cell is solid (0x2FE0); it grows to
+                    xx = x + 1                      # the right, a tile at a time, up to the next 0x2FE0
+                    while xx < W and not solid(res[y][xx]):
+                        xx += 1
+                    # a tile of its own: its characters are kept like an actor's (as a plain
+                    # map tile, used three times, its stripes merged into the background)
+                    at(x, y, self.tile(("girder",), tile_px(0x2FE0), K_SOLID))
+                    self.girders.append((x + 1, y, xx))
+                elif v in (0x3014, 0x3028, 0x303D, 0x3041):
+                    pass                            # water, windows, Proton's screen
                 elif v == 0x3011:                   # the exit: 2 x 2 from (x, y-1)
                     for k, (dx, dy) in enumerate(((0, -1), (1, -1), (0, 0), (1, 0))):
                         b = res[y + dy][x + dx]
@@ -534,6 +547,8 @@ class Level:
                     dyn.add(y)
         for x, y, d, bgs, fl in self.flames:
             dyn.add(y)
+        for x, y, e in self.girders:
+            dyn.add(y)
         for x, y in self.rockets:                       # the holes it punches: under it, above it
             dyn.update(range(max(0, y - 11), min(H, y + 2)))
         for x, y in self.lifts:                         # its way up, to the first solid tile
@@ -628,6 +643,10 @@ class Level:
         head[24:28] = bytes([tl[0][0], tl[0][1], tl[1][0], tl[1][1]])
         if len(self.teles) > 2:
             problems.append("meer dan twee teleporters")
+        gx, gy, ge = self.girders[0] if self.girders else (255, 255, 255)    # the girder, 255 = none
+        head[28:32] = bytes([gx, gy, ge, self.num[("girder",)] if self.girders else 0])
+        if len(self.girders) > 1:
+            problems.append("meer dan een robohand-balk")
         data = bytes(head) + b"".join(blocks)
         if len(data) > LVMAX:
             problems.append("levelbestand %d bytes, de buffer is %d" % (len(data), LVMAX))

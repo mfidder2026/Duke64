@@ -149,6 +149,11 @@ def check(n):
     def world(opened, bridge):
         k = [r[:] for r in kinds0]
         for f in opened:                                # doors of these colours, force fields
+            if f == "girder":                           # the robohand's girder: a floor
+                for gx, gy, ge in lv.girders:
+                    for x in range(gx, ge):
+                        k[gy][x] = SOLID
+                continue
             if isinstance(f, tuple):                    # a rocket: the cell under it, one above
                 _, rx, ry = f
                 k[ry + 1][rx] = AIR
@@ -172,8 +177,10 @@ def check(n):
     # him up its column; a teleporter to the other one; the boots make him jump higher
     touched = set()
     starts = {s}
-    # the boots of level 5 stay Duke's: the levels after it are played with them
+    # the boots of level 5 stay Duke's: the levels after it are played with them; so does the
+    # robohand of level 7
     opened, bridge, boots = set(), False, n in (6, 7, 8, 9, 10, 11, 12)
+    robo = n > 7
     while True:
         k = world(opened, bridge)
         sim = Sim(k)
@@ -188,6 +195,9 @@ def check(n):
                 new_opened.add("door" + c)
         if has("card", touched) and has("slot", touched):
             new_opened.add("ffield")
+        robo = robo or has("robo", touched)
+        if robo and has("rslot", touched):
+            new_opened.add("girder")
         new_starts = set(starts)
         planks = cells_fx.get(F["bridge"], set())
         new_bridge = bridge or bool({(x, y - 1) for x, y in planks} & touched)
@@ -236,14 +246,16 @@ def check(n):
     Image.alpha_composite(im.convert("RGBA"), ov).convert("RGB").save(out)
     # the whole map as text, to look for what blocks the way (build/levelN_kaart.txt):
     # o reached, # solid, . air, E exit, D door, K key, L lock, F force field, S card slot,
-    # T teleporter, R rocket, = belt, ^ lift, p pickup, ~ grate ceiling (hooks)
+    # T teleporter, R rocket, = belt, ^ lift, p pickup, ~ grate ceiling (hooks), Y robohand,
+    # Q robohand slot, - where its girder comes
     sym = {F["exit"]: "E", F["tele"]: "T", F["rocket"]: "R", F["beltL"]: "=", F["beltR"]: "=",
-           F["lift"]: "^", F["slot"]: "S", F["ffield"]: "F", F["card"]: "C", F["boots"]: "b", F["hook"]: "h"}
+           F["lift"]: "^", F["slot"]: "S", F["ffield"]: "F", F["card"]: "C", F["boots"]: "b", F["hook"]: "h",
+           F["robo"]: "Y", F["rslot"]: "Q"}
     for c in "RGBM":
         sym[F["door" + c]] = "D"
         sym[F["key" + c]] = "K"
         sym[F["lock" + c]] = "L"
-    where = {}
+    where = {(x, gy): "-" for gx, gy, ge in lv.girders for x in range(gx, ge)}
     for f, cs in cells_fx.items():
         for c in cs:
             where[c] = sym.get(f, "p" if 1 <= f <= F["balloon"] else where.get(c, None))

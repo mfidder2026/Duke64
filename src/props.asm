@@ -11,6 +11,7 @@
 .const FLT      = 3             // frames per flamethrower state
 .const DYFUSE   = 36            // frames from the shot to the blast
 .const BLASTT   = 21            // frames the blast hurts
+.const GRT      = 3             // frames per girder tile (pc: one a tick)
 
 propsInit: {
         lda #0
@@ -21,6 +22,7 @@ propsInit: {
         sta flOn
         sta dyT
         sta blT
+        sta grOn
         lda #1
         sta flState
         lda #FLT
@@ -51,6 +53,7 @@ propsUpdate: {
         jsr bridge
         jsr lifts
         jsr flames
+        jsr girder
         jmp dynamite
 }
 
@@ -321,6 +324,42 @@ no:     rts
 }
 
 // ---------------------------------------------------------------------
+// the robohand slot was used (fxAt): the red girder grows to the right,
+// a tile every GRT frames, from hGirX up to hGirE (tools/pclevel.py)
+grStart: {
+        lda hGirX
+        cmp #255
+        beq no
+        sta grX
+        lda #1
+        sta grOn
+        lda #0
+        sta grT
+no:     rts
+}
+girder: {
+        lda grOn
+        beq no
+        dec grT
+        bpl no
+        lda #GRT-1
+        sta grT
+        lda grX
+        sta tx
+        lda hGirY
+        sta ty
+        lda hGirT
+        jsr setTile
+        inc grX
+        lda grX
+        cmp hGirE
+        bcc no
+        lda #0                  // it reached the other side
+        sta grOn
+no:     rts
+}
+
+// ---------------------------------------------------------------------
 // a grey box with dynamite was shot (shootTile; tx, ty): the fuse burns
 dyStart: {
         lda dyT
@@ -476,5 +515,8 @@ dyT:    .byte 0
 dyX:    .byte 0
 dyY:    .byte 0
 blT:    .byte 0
+grOn:   .byte 0                 // the girder grows
+grX:    .byte 0                 // its next column
+grT:    .byte 0
 bhL:    .byte 0
 bhH:    .byte 0

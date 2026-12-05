@@ -200,7 +200,8 @@ gameInit: {
         sta score+2
         sta level
         sta hookOn              // what Duke finds stays his for the game:
-        sta ammoOn              // the hooks, firepower, the boots
+        sta ammoOn              // the hooks, firepower, the robohand, the boots
+        sta roboOn
         lda #JUMPV
         sta jumpV
         lda #LIVES
@@ -1435,6 +1436,18 @@ other:  cmp #FX_SLOT            // the card slot: up, with the access card
         lda #SFX_DOOR
         jsr sfx
         jmp hudBuild
+!:      cmp #FX_RSLOT           // the robohand slot: up, with the robohand
+        bne !+
+        lda roboOn
+        beq no
+        lda pressed
+        and #J_UP
+        beq no
+        lda lvAfter,x           // the hand lights up, the girder grows (props.asm)
+        jsr setTile
+        jsr grStart
+        lda #SFX_DOOR
+        jmp sfx
 !:      cmp #FX_TELE            // a teleporter: a new press of up
         bne no
         lda newPress
@@ -1466,7 +1479,7 @@ pick:   sta pickFx              // a pickup: it becomes its after tile
         bne !+
         lda #1
         sta cardOn
-        bne score
+        jmp score
 !:      cpy #FX_BOOTS           // jump boots: higher jumps (player.asm)
         bne !+
         lda #JUMPVB
@@ -1481,6 +1494,11 @@ pick:   sta pickFx              // a pickup: it becomes its after tile
         bne !+
         lda #1
         sta ammoOn
+        bne score
+!:      cpy #FX_ROBO            // the robohand: for the robohand slots
+        bne !+
+        lda #1
+        sta roboOn
         bne score
 !:      cpy #FX_SODA
         beq heal
@@ -1543,6 +1561,7 @@ keyLet: .byte $12, $07, $02, $0d        // R G B M
 cardOn: .byte 0                 // the access card
 hookOn: .byte 0                 // the grappling hooks
 ammoOn: .byte 0                 // more firepower
+roboOn: .byte 0                 // the robohand
 
 // the teleporter Duke stands in sends him to the other one (header hTele)
 teleport: {
@@ -1613,10 +1632,10 @@ no:     rts
 }
 letNext: .byte 0                // the next letter of D U K E
 // points of the pickups, hundreds in BCD (re-Duke, behaviour.js), in the FX_ order
-//               none fball soda flop joy  phase turk mol  keyR keyG keyB keyM D  U  K  E  ball card boot hook ammo
-fxPts:  .byte    0,   $01,  $02, $50, $20, 0,    $01, $10, $10, $10, $10, $10, 0, 0, 0, 0, 0,  $10, $10, $10, $10
+//               none fball soda flop joy  phase turk mol  keyR keyG keyB keyM D  U  K  E  ball card boot hook ammo robo
+fxPts:  .byte    0,   $01,  $02, $50, $20, 0,    $01, $10, $10, $10, $10, $10, 0, 0, 0, 0, 0,  $10, $10, $10, $10, $10
 phasePts: .byte $01, $05, $20, $50
-.errorif FX_AMMO != 20 || FX_PHASE != 5 || FX_EXIT != 21, "fxPts follows the FX_ order of tools/pclevel.py"
+.errorif FX_ROBO != 21 || FX_PHASE != 5 || FX_EXIT != 22, "fxPts follows the FX_ order of tools/pclevel.py"
 
 // a box, camera or balloon is hit: it becomes tile A (X = the tile, at tx, ty)
 shootTile: {

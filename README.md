@@ -18,8 +18,8 @@ progress of the port is in [DUKE.md](DUKE.md).
 | Scroll engine, physics, HUD, sound | working, at 50 frames per second |
 | Level 1 (`WORLDAL1.DN1`, 128 x 90 tiles) | playable: the PC map and tiles (`tools/pclevel.py`), boxes and items, the red key, lock and doors, cameras, spikes, the exit |
 | Enemies | small and wheeled robots (with shots), wall crawlers, bouncing and spiky bombs, floating robots, rabbits, fire monsters, flame wheels, from the PC graphics (`tools/enemies_c64.py`); not yet: the jumping robot, helicopter, snake, Dr. Proton |
-| Machinery | collapsing bridge, lifts, flamethrowers, dynamite boxes, rockets, keys/locks/doors in four colours, access card and force fields, teleporters, conveyor belts, jump boots (`src/props.asm`, `src/actors.asm`) |
-| Episode 1 | all 12 PC maps load from the disk, in the PC's order with the hallway and the texts between them; levels 1-6 and 11 can be finished (`tools/levelcheck.py`), 7-10 not yet (grappling hooks, Dr. Proton and more are missing; see DUKE.md) |
+| Machinery | collapsing bridge, lifts, flamethrowers, dynamite boxes, rockets, keys/locks/doors in four colours, access card and force fields, teleporters, conveyor belts, jump boots, the robohand with its slot and the red girder (`src/props.asm`, `src/actors.asm`) |
+| Episode 1 | all 12 PC maps load from the disk, in the PC's order with the hallway and the texts between them; levels 1-6 and 11 (as the HUD numbers them) can be finished (`tools/levelcheck.py`), 7-10 not yet (grappling hooks, Dr. Proton and more are missing; see DUKE.md) |
 | Music | the engine's own (the PC has only sound effects) |
 
 The scroll engine comes from an earlier original game in this repository; its levels, bosses and

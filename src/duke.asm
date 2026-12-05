@@ -1253,6 +1253,9 @@ bufHi:  .byte >SCR0, >SCR1
 rowLo:  .fill NROWS, <(i*40)
 rowHi:  .fill NROWS, >(i*40)
 
+// a buffer (here, where there is room left)
+eSl:    .fill NE, 0             // actors.asm: frames an enemy far away is not looked at
+
 .errorif * > CHARSET, "the code runs into the charset: $" + toHexString(*)
 .errorif LVANIM + MAXSLOT*32 > $0800, "LVANIM runs into the program"
 
@@ -1278,7 +1281,6 @@ rowHi:  .fill NROWS, >(i*40)
 #import "screens.asm"
 #import "sound.asm"
 #import "colour.asm"
-eSl:    .fill NE, 0             // actors.asm: frames an enemy far away is not looked at
 .errorif * > $d000, "code and data run into the I/O area: $" + toHexString(*)
 .errorif LVTAB + TABSIZE > HIROWS, "LVTAB runs into the map rows at HIROWS"
 

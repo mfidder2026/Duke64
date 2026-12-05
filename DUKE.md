@@ -145,7 +145,8 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
       schoten van de wielrobot; `tools/levelcheck.py` bewijst dat de uitgang te halen is.
 - [x] Alle 12 pc-levels van diskette, in de volgorde van de pc, met de gang en de teksten
       ertussen (2026-12-02); uit te spelen: 1, gang, 3, 4, 5, 6, C. Zie "Alle levels van diskette".
-- [ ] Levels 7, 8 (grijphaken), 9, A en B (Dr. Proton) uitspeelbaar maken.
+- [x] Level 7 uitspeelbaar (2026-12-05): de robohand, zijn gleuf en de rode balk. Zie "De robohand".
+- [ ] Levels 8 (grijphaken), 9, A en B (Dr. Proton) uitspeelbaar maken.
 
 ### Valkuilen bij testen (gemeten 2026-11-30)
 - Zonder warp duurt het van-schijf-laden van de 51 KB-prg 10–25 s. Testen
@@ -556,14 +557,14 @@ schoenen van level 5 gelden voor de levels erna.
 | 4 | ja | 106 / 106 | |
 | 5 | ja (schoenen) | 43 / 53 | |
 | 6 | ja (schoenen) | 198 / 198 | |
-| 7 | **nee** | 42 / 48 | groene sleutel in een dicht kamertje onder de rakettenhal; route niet gevonden (geen haken nodig, zie hieronder) |
+| 7 | ja (schoenen) | 44 / 48 | (2026-12-05) de robohand legt de balk; zie "De robohand" |
 | 8 | **nee** | 56 / 84 | grijphaken (aan roosterplafonds hangen) zitten nog niet in de engine |
 | 9 | **nee** | 14 / 61 | niet uitgezocht |
-| A | **nee** | 6 / 42 | niet uitgezocht |
-| B | **nee** | 83 / 101 | Dr. Proton (eindbaas) zit nog niet in het spel |
+| A | **nee** | 6 / 42 | de balk ligt er nu, maar de weg blijft dicht; niet uitgezocht |
+| B | **nee** | 85 / 101 | Dr. Proton (eindbaas) zit nog niet in het spel |
 | C | ja (schoenen) | 41 / 92 | |
 
-Na level 7 kom je dus nog niet verder. De controle speelt de sprongen van `player.asm`
+Na level 8 kom je dus nog niet verder. De controle speelt de sprongen van `player.asm`
 na. Wat ze niet nadoet, kan op de C64 anders uitvallen:
 - vijanden;
 - de wind van de ventilatoren;
@@ -589,8 +590,8 @@ na. Wat ze niet nadoet, kan op de C64 anders uitvallen:
 **Nog niet gedaan:**
 - grijphaken (hangen en klimmen), de springrobot (2 x 3 tegels), helikopter, slang,
   Dr. Proton, de wind van de ventilatoren, de gang-bonussen;
-- het water spiegelt niet; de robohand werkt niet (ook op de pc niet);
-- levels 7, 9 en A uitzoeken: de uitgang is nog niet bereikbaar.
+- het water spiegelt niet;
+- levels 9 en A uitzoeken: de uitgang is nog niet bereikbaar.
 
 ## Level 7 uitgezocht, tools ook voor Windows (2026-12-02)
 
@@ -601,7 +602,8 @@ hele kaart, één teken per tegel, met de kolomnummers erboven. Zo zie je wat de
 - `R` raket, `=` band, `^` lift, `p` voorwerp, `~` roosterplafond (grijphaken);
 - een kleine letter: Duke komt er.
 
-**Level 7 (bestand 7):** de uitgang is nog niet te halen. Wat de kaart laat zien:
+**Level 7 (bestand 7):** de uitgang is nog niet te halen (opgelost op 2026-12-05, zie "De
+robohand"). Wat de kaart laat zien:
 - De uitgang `EE` (kolom 78-79, rij 60-61) zit achter groene deuren (kolom 74, rij 56-61).
   Het groene slot (72,60) haalt Duke wel.
 - De groene sleutel (9,47) ligt in een kamertje: rij 45-47, kolom 7-12. Rij 44 en rij 48 zijn
@@ -807,3 +809,70 @@ Gemeten (VICE-stopwatch, 200 spelframes in level 1):
 Getest op PAL en NTSC: `flowtest.py` ALLES GOED, slot-en-deurtest goed, VERIFY (vallen en lopen)
 zonder fout, FRAMELOG: 0 te late HUD-IRQs. `keytest.py` (PAL) ALLES GOED. Niet op een echte
 NTSC-C64 getest.
+
+## De robohand: level 7 uitspeelbaar (2026-12-05)
+
+Level 7 is hier bestand 7 (`WORLDAL7.DN1`); op het scherm heet het LEVEL 6.
+
+**Wat de pc doet** (re-Duke):
+- In een grijze doos (0x3020) zit de robohand.
+- 0x3035 is de gleuf voor de robohand. Sta je ervoor met de hand en druk je omhoog, dan wordt
+  de hand in de gleuf groen en begint de rode balk te groeien.
+- 0x3036 is waar de balk begint. Die tegel is muur (0x2FE0). De balk groeit elke tik één tegel
+  naar rechts, tot hij een andere 0x2FE0 raakt.
+
+**Hier:**
+- De robohand is een voorwerp (`FX_ROBO`, 21) en zet `roboOn` aan. Duke houdt hem de rest van
+  het spel, net als de haken en de schoenen; pas bij een nieuw spel is hij weg.
+- De gleuf is `FX_RSLOT`. Omhoog met de hand: de gleuf krijgt zijn groene tegel en `grStart`
+  laat de balk groeien (`props.asm`, elke 3 beelden een tegel, `GRT`).
+- `tools/pclevel.py` meet de balk op en zet hem in de laatste 4 bytes van de kop van het
+  levelbestand: eerste kolom, rij, de kolom waar hij stopt, en zijn tegel (255 = geen balk).
+  De balktegel krijgt een eigen sleutel, zodat zijn tekens niet met de achtergrond
+  samenvallen. Er kan één balk per level zijn; de omzetter meldt het als het er meer zijn.
+- `tools/levelcheck.py` kent de hand (`Y`), de gleuf (`Q`) en de balk (`-`). Vanaf level 8
+  heeft Duke de hand al.
+
+| Level | Doos met hand | Gleuf | Balk |
+|---|---|---|---|
+| 7 | (97,13) | (12,51) | rij 53, kolom 14-31 |
+| 8 | – | (66,32) | rij 30, kolom 64-88 |
+| A | – | (22,50) | rij 47, kolom 19-50 |
+| B | – | (66,58) | rij 56, kolom 67-81 |
+
+**De route door level 7:**
+1. Pak de robohand uit de doos (97,13) en de springschoenen.
+2. Druk omhoog voor de gleuf (12,51). De balk legt een vloer op rij 53, kolom 14-31.
+3. Spring over (31,49) en (28-29,46) naar de rakettenhal (rij 36-43).
+4. Schiet de raket in kolom 11 af. Waar hij stond, komt een gat in de vloer (11,44).
+5. Laat je erdoor vallen in het kamertje en pak de groene sleutel (9,47).
+6. Ga onder het gat staan en spring met de schoenen terug de hal in. Houd omhoog vast en duw
+   pas naar opzij als je boven bent. Zonder schoenen kom je er niet meer uit.
+7. Groen slot (72,60), deuren in kolom 74, uitgang (78,61).
+
+**Getest in VICE** (testbouwen met `:START_LEVEL=10`, `src/autotest.asm`):
+- `:PAT=12 :TX=12 :TY=52 :GIVE=32`: de balk groeit en is te zien.
+- `:PAT=11 :TX=14 :TY=43 :GIVE=64`: de raket gaat, Duke valt in het kamertje, `keys` = 2.
+- `:PAT=13 :TX=14 :TY=43 :GIVE=64` (nieuw): hetzelfde, en daarna springt Duke terug. Hij staat
+  weer op de vloer van de hal (y 684) met de groene sleutel.
+- flowtest en toetsentest: alles goed.
+
+**Nog niet:** de vier ballondozen (0x3023) boven de hal, in kolom 11, 15, 19 en 23 op rij 34.
+Een raket slaat een gat in het plafond eronder. Waarschijnlijk valt de doos op de pc dan naar
+beneden; hier blijft hij hangen. Daarom zijn 4 van de 48 voorwerpen niet te halen. Niet
+nagekeken op de pc.
+
+**Voor de volgende levels** (uit re-Duke, nog niet in het spel):
+- 0x1800 is muur, maar Duke kan hem stukschieten (wordt 0x17E0, +10 punten). Is de tegel
+  eronder ook 0x1800, dan gaat die mee.
+- 0x301A is het liggende krachtveld. Het doet pijn en gaat uit als de reactor (0x302B) stuk is:
+  10 treffers, +20000 punten, uit na 31 tikken.
+- 0x3021 is het staande krachtveld; de kaartlezer (0x3034) zet het uit.
+
+**Geheugen is nu krap:**
+- Het hoge blok loopt tot $cfc9: nog 54 bytes vrij onder de I/O. Het lage blok loopt tot
+  $3f9f: nog 96 bytes onder de tekenset.
+- `eSl` (de spritebeelden van de vijanden) staat nu in het lage blok.
+- `diskLoad` bewaart alleen nog $90-$cf, niet $90-$ff (`ZPSAVE`). Het spel gebruikt $90-$be,
+  en $c6/$c7 zijn de toetsbuffer van de KERNAL. Dat scheelt 48 bytes.
+- Ruimte maken kan bijvoorbeeld bij de 18 uitgeschreven Shift-routines in `duke.asm`.

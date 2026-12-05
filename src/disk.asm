@@ -13,6 +13,10 @@
 //  raster IRQ is off (no music) and a text screen says LOADING.
 // =====================================================================
 
+// the game's zeropage in $90-$ff ends at $be (src/zp.asm); $c6/$c7 are the
+// KERNAL's key buffer, which the screens read: $90-$cf is kept
+.const ZPSAVE = $40
+
 // load the file named at X/Y (A letters, PETSCII) to the address in
 // it; C = 1 on an error
 diskLoad: {
@@ -24,7 +28,7 @@ diskLoad: {
         sta dlIrq
         lda #0
         sta $d01a
-        ldx #$6f                // the KERNAL uses $90-$ff: ours are kept
+        ldx #ZPSAVE-1           // the KERNAL uses $90-$ff: ours ($90-$cf) are kept
 !:      lda $90,x
         sta zpSave,x
         dex
@@ -47,7 +51,7 @@ diskLoad: {
         sei
         lda #$35
         sta $01
-        ldx #$6f
+        ldx #ZPSAVE-1
 !:      lda zpSave,x
         sta $90,x
         dex
@@ -67,7 +71,7 @@ dlName: .word 0
 dlIrq:  .byte 0
 titleOk: .byte 1                // the packed title is at $e000 (hiCopy put it there)
 loadDev: .byte 8                // the drive the game came from (start)
-zpSave: .fill $70, 0
+zpSave: .fill ZPSAVE, 0
 
 // the level of `level`: a text screen, the file from the disk, the blocks
 // to their places
@@ -212,5 +216,8 @@ hAnimZ:  .word 0
 hMapZ:   .word 0
 hMapLen: .word 0                // the packed map's length
 hTele:   .byte 0, 0, 0, 0       // the two teleporters: column and row of each (255: none)
-         .fill 4, 0
+hGirX:   .byte 0                // the robohand's girder: its first column (255: none),
+hGirY:   .byte 0                // its row,
+hGirE:   .byte 0                // the column it stops at,
+hGirT:   .byte 0                // and its tile
 .errorif * - lvHead != HEADSIZE, "lvHead and the file header (tools/pclevel.py) differ"

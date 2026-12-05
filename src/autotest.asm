@@ -20,6 +20,11 @@
         .byte 30,$ff, 20,$ef, 255,$ff
     } else .if (PAT == 11) {        // walk left, shooting
         .byte 30,$ff, 250,$eb, 250,$eb, 250,$eb, 100,$ff
+    } else .if (PAT == 12) {        // up once, then stand (a slot: level 7, :GIVE=32 :TX=12 :TY=52)
+        .byte 30,$ff, 10,$fe, 255,$ff
+    } else .if (PAT == 13) {        // level 7, :GIVE=64 :TX=14 :TY=43: shoot the rocket, drop into the
+        // key room, take the key, then walk back under the hole and jump out with the boots
+        .byte 30,$ff, 250,$eb, 250,$eb, 33,$f7, 20,$fe, 20,$f6, 255,$ff, 255,$ff, 255,$ff
     } else {                        // 5 and others: stand still
         .byte 255,$ff
     }
@@ -40,11 +45,18 @@
         sta rsYH
     }
 }
-// :GIVE=n  1 red, 2 green, 4 blue, 8 magenta key, 16 the access card
+// :GIVE=n  1 red, 2 green, 4 blue, 8 magenta key, 16 the access card,
+// 32 the robohand, 64 the jump boots
 .macro AutoGive() {
     .var g = cmdLineVars.containsKey("GIVE") ? cmdLineVars.get("GIVE").asNumber() : 0
     lda #g & 15
     sta keys
     lda #[g >> 4] & 1
     sta cardOn
+    lda #[g >> 5] & 1
+    sta roboOn
+    .if ((g & 64) != 0) {
+        lda #JUMPVB
+        sta jumpV
+    }
 }
