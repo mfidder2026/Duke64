@@ -71,6 +71,8 @@ lvl:
         lda quit
         cmp #2
         beq over
+        cmp #3                  // Dr. Proton is gone: the end of the episode,
+        beq won                 // as on the pc with 100000 points
 #if !AUTO
         jsr clearedScreen
 #endif
@@ -78,6 +80,14 @@ lvl:
         lda level
         cmp #NLEVELS
         bne lvl
+        jsr ending
+        jmp title
+won:    sed
+        lda score+2
+        clc
+        adc #$10
+        sta score+2
+        cld
         jsr ending
         jmp title
 over:   jsr gameOverScreen

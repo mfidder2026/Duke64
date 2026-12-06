@@ -60,6 +60,7 @@
 .for (var a=$7600; a<$7800; a=a+$80) .eval rowSlots.add(a)
 .for (var a=HIROWS; a<$ff80; a=a+$80) .eval rowSlots.add(a)
 .for (var a=$7800; a<$8000; a=a+$80) .eval rowSlots.add(a)
+.errorif rowSlots.get(rowSlots.size()-2) != $7f00, "BOSSSPR: the last two map row slots"
 
 // zero page
 .label camXL    = $10           // camera in pixels
@@ -98,6 +99,8 @@
 .const SPRPTR   = (SPRITES-$4000)/64
 .label JEANS    = $5b00         // 16 frames, one per frame of Duke
 .const JEANSPTR = (JEANS-$4000)/64
+.label BOSSSPR  = $7f00         // Dr. Proton's 4 frames (protonInit), in the last
+.const BOSSPTR  = (BOSSSPR-$4000)/64    // two map row slots (tools/pclevel.py)
 .const BANKFIX  = $6000         // end of what the VIC bank holds from the load
 
 // test builds (-define MARKS): progress markers in the tape buffer at $0348
@@ -559,6 +562,7 @@ profAt: .word 0
 #import "player.asm"
 #import "actors.asm"
 #import "talk.asm"
+#import "disk.asm"              // (in the high block until it was full)
 
 // ---------------------------------------------------------------------
 // raster IRQs: under the playfield the HUD and the sound; at the frame
@@ -875,25 +879,22 @@ go:     lda ncx
         ora ddx
         bne !+
         jmp accept
-!:      lda ddy                // (ddy+1)*3 + ddx+1 + front*9
-        clc
-        adc #1
-        sta tmp
-        asl
-        adc tmp
-        sec
+!:      lda #80                 // Y = 80 + ddy*40 + ddx (shift0/1)
+        ldx ddy
+        beq !++
+        bmi !+
+        lda #120
+        bne !++
+!:      lda #40
+!:      clc
         adc ddx
-        ldx front
+        tay
+        lda front
         beq !+
-        clc
-        adc #9
-!:      tax
-        lda shLo,x
-        sta sj+1
-        lda shHi,x
-        sta sj+2
-        jsr sj
-        lda ncx
+        jsr shift1
+        jmp !++
+!:      jsr shift0
+!:      lda ncx
         sta cx
         lda ncy
         sta cy
@@ -939,7 +940,6 @@ accept: lda nXL
         sta camYH
         rts
 }
-sj:     jmp $ffff
 cmx:    .byte 0                 // moveCam: the most pixels this frame
 cm1:    .byte 0                 // cmx + 1
 cmn:    .byte 0                 // -cmx
@@ -1223,31 +1223,25 @@ colour0: Colour(SCR0)
 colour1: Colour(SCR1)
 
 // shift the shown buffer by (dx, dy) characters into the other one;
-// the new edge column/row is drawn afterwards
-.macro Shift(src, dest, dx, dy) {
+// the new edge column/row is drawn afterwards. X walks the columns of
+// the buffer written, Y those read: Y = 80 + dy*40 + dx (39-121), so
+// one copy per buffer does all eight directions
+.macro Shift(src, dest) {
         ldx #39
     loop:
     .for (var r=0; r<NROWS; r++) {
-        lda src+(r+dy)*40+dx,x
+        lda src-41+r*40,y
         sta dest+r*40,x
     }
+        dey
         dex
         bmi done
         jmp loop
     done:
         rts
 }
-.var shAdr = List()
-.for (var f=0; f<2; f++) {
-    .for (var dy=-1; dy<=1; dy++) {
-        .for (var dx=-1; dx<=1; dx++) {
-            .eval shAdr.add(*)
-            .if (f == 0) { Shift(SCR0, SCR1, dx, dy) } else { Shift(SCR1, SCR0, dx, dy) }
-        }
-    }
-}
-shLo:   .fill 18, <shAdr.get(i)
-shHi:   .fill 18, >shAdr.get(i)
+shift0: Shift(SCR0, SCR1)
+shift1: Shift(SCR1, SCR0)
 
 bufHi:  .byte >SCR0, >SCR1
 rowLo:  .fill NROWS, <(i*40)
@@ -1277,7 +1271,6 @@ eSl:    .fill NE, 0             // actors.asm: frames an enemy far away is not l
 #import "levels.asm"
 #import "level.asm"
 #import "props.asm"
-#import "disk.asm"
 #import "screens.asm"
 #import "sound.asm"
 #import "colour.asm"

@@ -3,8 +3,9 @@
 
     python3 tools/levelcheck.py 1        -> verslag + build/level1_bereik.png
 
-Speelt de natuurkunde van src/player.asm na (lopen 2 px per beeld, springen met -96/16 px,
-zwaartekracht 5/16, eerder loslaten = lagere sprong) vanaf de startplek, en zoekt alle plekken
+Speelt de natuurkunde van src/player.asm na (lopen 2 px per beeld; de sprong van de pc, 4 beelden
+per pc-stap: stijgen volgens de tabel, zweven, vallen met 2 en verderop 4 px per beeld; loslaten
+maakt de sprong niet lager) vanaf de startplek, en zoekt alle plekken
 waar Duke kan komen. Mee doen: sleutel, slot en deuren (heeft hij de rode sleutel en het slot
 gehaald, dan zijn de rode deuren open), de instortende brug (heeft hij erop gestaan, dan valt hij
 erdoor) en de liften (staat hij erop, dan kan hij mee omhoog tot zijn hoofd ergens tegen stoot).
@@ -25,15 +26,26 @@ import pclevel  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H = pclevel.W, pclevel.H
 PW, PH = 10, 20                                         # src/player.asm
-GRAV, MAXVY, JUMPV, JUMPCUT, RUN = 5, 96, -96, -32, 2
-JUMPV_BOOTS = -111                                      # with the jump boots
+REACH = 32 + 8 - PH                                     # the hooks: the pc's Duke is 32 high and
+                                                        # its ceiling probe is 8 pixels over him
+RUN = 2
+# the pc's jump (re-Duke physics.js): pixels risen per pc frame; a pc frame is 4 of ours here
+ARC = [13, 11, 9, 7, 5, 3, 0, 0, 0]
+ARC_BOOTS = [15, 13, 11, 9, 7, 5, 3, 1, 0]              # with the jump boots
+STEP = 4                                                # our frames per pc frame
+JTEND = len(ARC) * STEP                                 # the rise is over: falling
+FALLV, FALLV2, CASC = 32, 64, 24                        # the fall in 1/16 px a frame, faster this
+                                                        # far below where he last stood (the pc:
+                                                        # 8 and 16 px a pc frame)
 AIR, SOLID = 0, 1
 
 
 class Sim:
+    """a state is (px, py, pys, jt, gnd, gy): jt the step in the jump (JTEND: falling), gnd 1 on
+    the ground, 2 hanging from a grating, gy the py where he last stood"""
     def __init__(self, kinds, grates=frozenset()):
         self.kinds = kinds
-        self.jumpv = JUMPV
+        self.arc = ARC
         self.grates = grates                            # cells he can hang from (the hooks)
         self.hook = False
 
@@ -48,8 +60,8 @@ class Sim:
     def stand_on(self, tx, ty):
         return self.kind(tx, ty) == SOLID
 
-    def step(self, s, l, r, u, nu):
-        px, py, pys, vy, gnd = s
+    def step(self, s, l, r, nu):
+        px, py, pys, jt, gnd, gy = s
         if l:
             px = self.move_x(px, py, -RUN)
         if r:
@@ -57,13 +69,11 @@ class Sim:
         if gnd == 2:                                    # hanging: along the grating, or off it
             row = (py >> 4) - 1
             if self.grate((px + 1) >> 4, row) or self.grate((px + PW - 2) >> 4, row):
-                return (px, py, pys, 0, 2)
-            return (px, py, pys, 0, 0)
+                return (px, py, pys, JTEND, 2, py)
+            return (px, py, pys, JTEND, 0, py)
         if nu and gnd:
-            vy, gnd = self.jumpv, 0
-        if not u and vy < JUMPCUT:
-            vy = JUMPCUT
-        return self.fall(px, py, pys, vy)
+            jt, gnd = 0, 0
+        return self.fall(px, py, pys, jt, gy)
 
     def move_x(self, px, py, d):
         npx = px + d
@@ -73,8 +83,12 @@ class Sim:
                 return tx * 16 - PW if d > 0 else tx * 16 + 16
         return npx
 
-    def fall(self, px, py, pys, vy):
-        vy = min(vy + GRAV, MAXVY)
+    def fall(self, px, py, pys, jt, gy):
+        if jt < JTEND:
+            vy = -self.arc[jt // STEP] * 16 // STEP
+            jt += 1
+        else:
+            vy = FALLV2 if py - gy > CASC else FALLV
         npys = pys + vy
         npy = npys >> 4
         ca, cb = (px + 1) >> 4, (px + PW - 2) >> 4
@@ -82,21 +96,26 @@ class Sim:
         if vy >= 0:
             ty0, ty = (py + PH - 1) >> 4, (npy + PH - 1) >> 4
             if ty != ty0 and (self.stand_on(ca, ty) or self.stand_on(cb, ty)):
-                npy, vy, snapped = ty * 16 - PH, 0, True
+                npy, snapped = ty * 16 - PH, True
         else:
             ty0, ty = py >> 4, npy >> 4
             if ty != ty0 and (self.kind(ca, ty) == SOLID or self.kind(cb, ty) == SOLID):
-                npy, vy, snapped = ty0 * 16, 0, True
+                npy, vy, jt, snapped = ty0 * 16, 0, JTEND, True
                 if self.hook and (self.grate(ca, ty) or self.grate(cb, ty)):
-                    return (px, npy, npy * 16, 0, 2)    # the hooks: he hangs from it
+                    return (px, npy, npy * 16, JTEND, 2, npy)   # the hooks: he hangs from it
+            elif self.hook:                             # the hooks: the pc probes the row 8
+                rt = (npy - REACH) >> 4                 # pixels over its 32-pixel Duke; a
+                if self.grate(ca, rt) or self.grate(cb, rt):    # grating there: he hangs
+                    npy = rt * 16 + 16                  # from it
+                    return (px, npy, npy * 16, JTEND, 2, npy)
         py = npy
         pys = py * 16 if snapped else npys
         gnd = 0
         if vy >= 0 and (py + PH) & 15 == 0:
             ty = (py + PH) >> 4
             if self.stand_on(ca, ty) or self.stand_on(cb, ty):
-                gnd, vy, pys = 1, 0, py * 16
-        return (px, py, pys, vy, gnd)
+                gnd, jt, pys, gy = 1, JTEND, py * 16, py
+        return (px, py, pys, jt, gnd, gy)
 
 
 def body_cells(s):
@@ -107,12 +126,14 @@ def body_cells(s):
 
 def explore(sim, start):
     seen, todo, touched = set(), [start], set()
-    plans = [("walk", dx, 4, 0) for dx in (-1, 1)]
-    for dx in (-1, 0, 1):
-        for hold in ((60,) if dx == 0 else (6, 12, 18, 26, 60)):
-            for up in (60, 9):
-                plans.append(("jump", dx, hold, up))
-    hplans = [("walk", -1, 4, 0), ("walk", 1, 4, 0), ("drop", 0, 0, 0), ("climb", 0, 0, 0)]
+    # (kind, direction, first frame it is held, last frame + 1)
+    plans = [("walk", dx, 0, 4) for dx in (-1, 1)] + [("jump", 0, 0, 0)]
+    for dx in (-1, 1):
+        for hold in (6, 12, 18, 26, 600):
+            plans.append(("jump", dx, 0, hold))
+        for late in (8, 16, 24, 32, 40):               # straight up first, then sideways
+            plans.append(("jump", dx, late, 600))
+    hplans = [("walk", -1, 0, 4), ("walk", 1, 0, 4), ("drop", 0, 0, 0), ("climb", 0, 0, 0)]
     while todo:
         s = todo.pop()
         k = (s[0] >> 2, s[1] >> 2, s[4])
@@ -120,7 +141,7 @@ def explore(sim, start):
             continue
         seen.add(k)
         touched |= body_cells(s)
-        for kind, dx, hold, up in (hplans if s[4] == 2 else plans):
+        for kind, dx, h0, h1 in (hplans if s[4] == 2 else plans):
             t = s
             if kind == "climb":                         # up onto the grating, two free rows above it
                 row, px = (t[1] >> 4) - 1, t[0]
@@ -128,18 +149,18 @@ def explore(sim, start):
                 if any(sim.kind(c, rr) == SOLID for c in cols for rr in (row - 1, row - 2)):
                     continue
                 py = row * 16 - PH
-                t = (px, py, py * 16, 0, 1)
+                t = (px, py, py * 16, JTEND, 1, py)
                 touched |= body_cells(t)
                 if (t[0] >> 2, t[1] >> 2, 1) not in seen:
                     todo.append(t)
                 continue
             if kind == "drop":
-                t = (t[0], t[1], t[2], 0, 0)
+                t = (t[0], t[1], t[2], JTEND, 0, t[1])
             for f in range(600):
-                l, r = (dx < 0 and f < hold), (dx > 0 and f < hold)
-                t = sim.step(t, l, r, kind == "jump" and f < up, kind == "jump" and f == 0)
+                held = h0 <= f < h1
+                t = sim.step(t, dx < 0 and held, dx > 0 and held, kind == "jump" and f == 0)
                 touched |= body_cells(t)
-                if f >= (hold if kind == "walk" else 2) and t[4]:
+                if f >= (h1 if kind == "walk" else 2) and t[4]:
                     break
             if t[4] and (t[0] >> 2, t[1] >> 2, t[4]) not in seen:
                 todo.append(t)
@@ -165,16 +186,16 @@ def check(n):
                        | {(x, gy) for gx, gy, ge in lv.girders for x in range(gx - 1, ge)})
     sx, sy = lv.spawn
     py0 = (sy + 1) * 16 - PH
-    s = (sx * 16 + 11, py0, py0 * 16, 0, 0)
+    s = (sx * 16 + 11, py0, py0 * 16, JTEND, 0, py0)
     sim = Sim(kinds0)
     for _ in range(400):                                # let him land
-        s = sim.step(s, 0, 0, 0, 0)
+        s = sim.step(s, 0, 0, 0)
         if s[4]:
             break
 
     def stand(x, row):                                  # Duke standing on cell (x, row)
         py = row * 16 - PH
-        return (x * 16 + 3, py, py * 16, 0, 1)
+        return (x * 16 + 3, py, py * 16, JTEND, 1, py)
 
     def world(opened, bridge):
         k = [r[:] for r in kinds0]
@@ -214,7 +235,7 @@ def check(n):
     while True:
         k = world(opened, bridge)
         sim = Sim(k, grates)
-        sim.jumpv = JUMPV_BOOTS if boots else JUMPV
+        sim.arc = ARC_BOOTS if boots else ARC
         sim.hook = hook
         t = set()
         for st in list(starts):
@@ -257,8 +278,14 @@ def check(n):
             break
         opened, starts, bridge, boots, hook = new_opened, new_starts, new_bridge, new_boots, new_hook
     report = []
-    exit_ok = bool(cells_fx.get(F["exit"], set()) & touched)
-    report.append("uitgang: " + ("bereikbaar" if exit_ok else "NIET bereikbaar"))
+    boss = [(x, y) for y in range(H) for x in range(W) if lv.pc[y][x] == 0x3043]
+    if boss:                                            # level B: no exit; Dr. Proton ends it
+        bx, by = boss[0]
+        exit_ok = any(abs(x - bx) <= 8 and abs(y - by) <= 6 for x, y in touched)
+        report.append("Dr. Proton: " + ("bereikbaar" if exit_ok else "NIET bereikbaar"))
+    else:
+        exit_ok = bool(cells_fx.get(F["exit"], set()) & touched)
+        report.append("uitgang: " + ("bereikbaar" if exit_ok else "NIET bereikbaar"))
     report.append("open: " + (", ".join(sorted(str(o) if isinstance(o, str) else "raket" for o in opened)) or "-")
                   + ("; schoenen" if boots else "") + ("; haken" if hook else ""))
     picks = {(x, y) for f, cs in cells_fx.items() if 1 <= f <= F["balloon"] for x, y in cs}

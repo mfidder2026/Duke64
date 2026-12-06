@@ -28,6 +28,7 @@
 .const E_RABBIT = 9             // purple rabbit (0x303b): walks
 .const E_FIRE   = 10            // fire monster (0x303c): walks, shots do nothing to it
 .const E_FWHEEL = 11            // flame wheel (0x300e): rolls, two hits
+.const E_PROTON = 12            // Dr. Proton (0x3043), level 11: charges, fires, swoops, flees
 .const MAXHP    = 8
 .const LIVES    = 3
 
@@ -202,8 +203,8 @@ gameInit: {
         sta hookOn              // what Duke finds stays his for the game:
         sta ammoOn              // the hooks, firepower, the robohand, the boots
         sta roboOn
-        lda #JUMPV
-        sta jumpV
+        lda #0                  // (the boots: arcOff)
+        sta arcOff
         lda #LIVES
         sta lives
         rts
@@ -225,6 +226,8 @@ actorsInit: {
         sta quit
         sta spExp
         sta eRot
+        sta prEsc
+        sta prRise
         lda #203
         sta pMax
         ldx #NB-1
@@ -233,7 +236,7 @@ actorsInit: {
         dex
         bpl !-
         ldx #NE-1               // levelLoad put type and place in
-!:      lda eYL,x
+ei:     lda eYL,x
         sta eBY,x
         lda eYH,x
         sta eBYH,x
@@ -248,8 +251,11 @@ actorsInit: {
         ldy eT,x
         lda eMaxHP,y
         sta eHP,x
-        dex
-        bpl !-
+        cpy #E_PROTON
+        bne !+
+        jsr protonInit
+!:      dex
+        bpl ei
         ldx #7
         lda #0
 !:      sta spY,x
@@ -337,6 +343,7 @@ actorsUpdate: {
 // fire: a bullet from the gun while fire is held
 fire: {
         lda dieT
+        ora prRise              // Dr. Proton flees: the gun is locked (pc)
         bne no
         lda fireT
         beq !+
@@ -546,7 +553,13 @@ hitIt:
         sta eHP,y
         beq dead
         bcs alive
-dead:   jsr killEnemy
+dead:   lda eT,y                // Dr. Proton does not lose his last point:
+        cmp #E_PROTON           // with it he flees (protonMove)
+        bne !+
+        lda #1
+        sta eHP,y
+        bne alive
+!:      jsr killEnemy
         jmp !+
 alive:  lda #SFX_HIT
         jsr sfx
@@ -1204,8 +1217,13 @@ chk:    lda eXL,x               // its middle in a wall?
 !:      rts
 }
 
-// enemy X fires a shot in its direction, from one of the last 3 places
+// enemy X fires a shot in its direction, from one of the last 3 places;
+// fireShotY: A = how far under the enemy's top
 fireShot: {
+        lda #2
+}
+fireShotY: {
+        sta fsDY
         ldy eT,x
         lda eW,y
         sta fsW
@@ -1238,7 +1256,7 @@ lf:     lda eXL,x
         sta eXH,y
 yy:     lda eYL,x
         clc
-        adc #2
+        adc fsDY
         sta eYL,y
         lda eYH,x
         adc #0
@@ -1250,9 +1268,196 @@ yy:     lda eYL,x
         sta eHP,y
         rts
 fsW:    .byte 0
+fsDY:   .byte 0
 }
 
 noMove: rts
+
+// ---------------------------------------------------------------------
+// Dr. Proton (pc 0x3043, re-Duke behaviour.js) on his hover craft; a pc
+// frame is STEP of ours. He charges, facing Duke: halfway he fires once
+// to Duke's side, then he swoops toward Duke for 12 pc frames, 2 pixels a
+// frame unless a wall is ahead, down and back up along swoopT. The next
+// charge lasts 1, 17, 33 or 49 pc frames (prG; after 1 he does not fire).
+// With one point left he flees (hitEnemy does not take the last): he and
+// the camera rise 4 pixels a frame (pc 16 a pc frame; prRise: follow, and
+// the gun is locked) while both are lower than 32, and after 30 pc frames
+// the episode is over (quit 3: gameFlow, 100000 points, the ending).
+protonMove: {
+        lda prEsc
+        bne flee
+        lda eHP,x
+        cmp #2
+        bcs fight
+        lda #SFX_BOSS           // one point left: he flees
+        jsr sfxKeepX
+flee:   inc prEsc
+        lda prEsc
+        cmp #30*STEP+1
+        bcc !+
+        lda #3                  // gone: the end of the episode
+        sta quit
+!:      lda #0
+        sta prRise
+        lda eYH,x               // up while he and the camera are lower
+        bne !+                  // than 32 (pc: 0x100)
+        lda eYL,x
+        cmp #33
+        bcc no
+!:      lda camYH
+        bne !+
+        lda camYL
+        cmp #33
+        bcc no
+!:      inc prRise
+        lda eYL,x
+        sec
+        sbc #BOSSRISE
+        sta eYL,x
+        bcs no
+        dec eYH,x
+no:     rts
+
+fight:  lda prS
+        bne swoop
+        lda eXL,x               // charge: he faces Duke (eD 1: Duke is left)
+        clc
+        adc #(EN_PROTON_W-PW)/2
+        sta wL
+        lda eXH,x
+        adc #0
+        sta wH
+        lda pxL
+        cmp wL
+        lda pxH
+        sbc wH
+        lda #0
+        bcs !+
+        lda #1
+!:      sta eD,x
+        inc prT
+        ldy prG
+        lda prT
+        cmp prFire,y
+        bne !+
+        lda #EN_PROTON_H/2      // the shot from his middle
+        jsr fireShotY
+        ldx eI
+        ldy prG
+!:      lda prT
+        cmp prGoal,y
+        bcc no
+        lda #0
+        sta prT
+        inc prS                 // the swoop, the way he faces
+        rts
+
+swoop:  lda eD,x                // the wall ahead, half way down
+        bne lf
+        lda eXL,x
+        clc
+        adc #EN_PROTON_W+1
+        sta wL
+        lda eXH,x
+        adc #0
+        sta wH
+        jmp chk
+lf:     lda eXL,x
+        sec
+        sbc #2
+        sta wL
+        lda eXH,x
+        sbc #0
+        sta wH
+chk:    jsr cellOf
+        sta tx
+        ldx eI
+        lda eYL,x
+        clc
+        adc #EN_PROTON_H/2
+        sta wL
+        lda eYH,x
+        adc #0
+        sta wH
+        jsr cellOf
+        sta ty
+        jsr kindAt
+        ldx eI
+        cmp #S_SOLID
+        beq dy
+        lda eD,x
+        bne l2
+        lda eXL,x
+        clc
+        adc #2
+        sta eXL,x
+        bcc dy
+        inc eXH,x
+        bcs dy
+l2:     lda eXL,x
+        sec
+        sbc #2
+        sta eXL,x
+        bcs dy
+        dec eXH,x
+dy:     ldy prS                 // y: where the swoop is
+        lda eBY,x
+        clc
+        adc swoopT-1,y
+        sta eYL,x
+        lda eBYH,x
+        adc #0
+        sta eYH,x
+        iny
+        sty prS
+        cpy #12*STEP+1
+        bcc !+
+        lda #0
+        sta prS
+        lda $d012               // the next charge: one of four (pc: by the tick)
+        and #3
+        sta prG
+!:      rts
+}
+// per charge (prG): the frame he fires in (0: never), the last frame
+prFire: .byte 0, 8*STEP, 16*STEP, 24*STEP
+prGoal: .byte 2*STEP, 18*STEP, 34*STEP, 50*STEP
+// the swoop (pc ds:0x702: Y += 128, 92, 64, 32, 16, 8, -8, -16, -32, -64,
+// -92, -128 in 1/8 pixels, one a pc frame): how far under his start he is,
+// per frame of ours
+.var swDY = List().add(128, 92, 64, 32, 16, 8, -8, -16, -32, -64, -92, -128)
+.var swAt = List().add(0)
+.for (var i=0; i<12; i++) .eval swAt.add(swAt.get(i) + swDY.get(i))
+swoopT:
+.for (var f=1; f<=12*STEP; f++) {
+    .var k = floor(f/STEP)
+    .var a = swAt.get(k)
+    .var b = swAt.get(min(k+1, 12))
+    .byte round((a + (b-a)*mod(f,STEP)/STEP)/8)
+}
+prT:    .byte 0                 // frames of the charge
+prG:    .byte 0                 // which charge
+prS:    .byte 0                 // 0: charging, 1-48: the frame of the swoop
+prEsc:  .byte 0                 // frames since he began to flee
+prRise: .byte 0                 // 1: he rises, and the camera with him
+
+// a level with Dr. Proton: his frames to BOSSSPR (map row slots that
+// level leaves free, tools/pclevel.py)
+protonInit: {
+        ldy #0
+!:      lda bossSpr,y
+        sta BOSSSPR,y
+        iny
+        bne !-
+        sty prT
+        sty prS
+        lda $d012
+        and #3
+        sta prG
+        rts
+}
+bossSpr: BossFrames()
+.errorif EN_BOSSFRAMES != 4, "protonInit copies 4 frames"
 
 // the floating robot drifts to Duke's x (a pixel every other frame; pc: 8
 // every 4th step), bobs, and fires every 64 frames
@@ -1480,8 +1685,8 @@ pick:   sta pickFx              // a pickup: it becomes its after tile
         jmp score
 !:      cpy #FX_BOOTS           // jump boots: higher jumps (player.asm)
         bne !+
-        lda #JUMPVB
-        sta jumpV
+        lda #ARCB
+        sta arcOff
         bne score
 !:      cpy #FX_HOOK
         bne !+
@@ -1621,8 +1826,8 @@ go:     lda hTele,x
         bcs !+
         dec pyH
 !:      jsr syncPyS
-        lda #0
-        sta vy
+        lda #JTEND              // out of any jump
+        sta jt
         lda #SFX_KEY
         jsr sfx
         jmp jumpCam
@@ -1737,10 +1942,11 @@ hurt: {
         bne no
         lda #90
         sta invT
-        lda #-48                // a small jump back
-        sta vy
-        lda #0                  // (hanging from a grating, he holds on)
+        lda #JTEND              // as on the pc, a hit knocks him out of his jump
+        sta jt                  // or off the grating: he falls
+        lda #0
         sta onGnd
+        sta hang
         lda #SFX_HURT
         jsr sfx
         dec health
@@ -1926,44 +2132,46 @@ hudDstH: .fill 48, >(HUDSPR + floor(mod(i,24)/3)*64 + mod(mod(i,24),3) + (i<24 ?
 // ---------------------------------------------------------------------
 // per enemy type: 0 none, 1 robot, 2 wheeled robot, 3 crawler (wall left),
 // 4 crawler (wall right), 5 bouncing bomb, 6 shot, 7 floating robot,
-// 8 spiky bomb, 9 rabbit, 10 fire monster, 11 flame wheel. The hitbox in
+// 8 spiky bomb, 9 rabbit, 10 fire monster, 11 flame wheel, 12 Dr. Proton
+// (his points: 100000 when he is gone, gameFlow). The hitbox in
 // the sprite (src/gen/enemies.asm), colour, first frame, how the frames
 // go (enemyLook), hits, points (re-Duke), speed, how it moves.
 eW:     .byte 0, EN_ROBOT_W, EN_WHEEL_W, EN_CRAWLL_W, EN_CRAWLR_W, EN_BOMB_W, EN_SHOT_W
-        .byte EN_FLOAT_W, EN_BOMB_W, EN_RABBIT_W, EN_FIRE_W, EN_FWHEEL_W
+        .byte EN_FLOAT_W, EN_BOMB_W, EN_RABBIT_W, EN_FIRE_W, EN_FWHEEL_W, EN_PROTON_W
 eH:     .byte 0, EN_ROBOT_H, EN_WHEEL_H, EN_CRAWLL_H, EN_CRAWLR_H, EN_BOMB_H, EN_SHOT_H
-        .byte EN_FLOAT_H, EN_BOMB_H, EN_RABBIT_H, EN_FIRE_H, EN_FWHEEL_H
+        .byte EN_FLOAT_H, EN_BOMB_H, EN_RABBIT_H, EN_FIRE_H, EN_FWHEEL_H, EN_PROTON_H
 eOX:    .byte 0, EN_ROBOT_OX, EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, EN_SHOT_OX
-        .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, EN_FWHEEL_OX
+        .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, EN_FWHEEL_OX, EN_PROTON_OX
 eOY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, EN_SHOT_OY
-        .byte EN_FLOAT_OY, EN_BOMB_OY, EN_RABBIT_OY, EN_FIRE_OY, EN_FWHEEL_OY
+        .byte EN_FLOAT_OY, EN_BOMB_OY, EN_RABBIT_OY, EN_FIRE_OY, EN_FWHEEL_OY, EN_PROTON_OY
 eCol:   .byte 0, EN_ROBOT_COL, EN_WHEEL_COL, EN_CRAWLL_COL, EN_CRAWLR_COL, EN_BOMB_COL, EN_SHOT_COL
-        .byte EN_FLOAT_COL, EN_BOMB_COL, EN_RABBIT_COL, EN_FIRE_COL, EN_FWHEEL_COL
+        .byte EN_FLOAT_COL, EN_BOMB_COL, EN_RABBIT_COL, EN_FIRE_COL, EN_FWHEEL_COL, EN_PROTON_COL
 eFrm:   .byte 0, SPRPTR+F_EN+EN_F_ROBOT, SPRPTR+F_EN+EN_F_WHEEL, SPRPTR+F_EN+EN_F_CRAWLL
         .byte SPRPTR+F_EN+EN_F_CRAWLR, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_SHOT
         .byte SPRPTR+F_EN+EN_F_FLOAT, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_RABBIT
-        .byte SPRPTR+F_EN+EN_F_FIRE, SPRPTR+F_EN+EN_F_FWHEEL
+        .byte SPRPTR+F_EN+EN_F_FIRE, SPRPTR+F_EN+EN_F_FWHEEL, BOSSPTR
 // enemyLook: 0 four in a row, 1 two per direction, 2 four (backwards going
 // down), 3 one, 4 two in a row
-eAnim:  .byte 0, 0, 1, 2, 2, 3, 4, 4, 3, 4, 4, 4
-eMaxHP: .byte 0, 1, 2, 1, 1, 255, 1, 1, 255, 1, 255, 2
-eTough: .byte 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0       // a shot does nothing to it
-eFast:  .byte 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1       // robotMove: the fast pace
-ptsLo:  .byte 0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
-ptsHi:  .byte 0, $01, $25, $01, $01, $00, $00, $02, $00, $02, $00, $50
+eAnim:  .byte 0, 0, 1, 2, 2, 3, 4, 4, 3, 4, 4, 4, 1
+eMaxHP: .byte 0, 1, 2, 1, 1, 255, 1, 1, 255, 1, 255, 2, 10
+eTough: .byte 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0    // a shot does nothing to it
+eFast:  .byte 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0    // robotMove: the fast pace
+ptsLo:  .byte 0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+ptsHi:  .byte 0, $01, $25, $01, $01, $00, $00, $02, $00, $02, $00, $50, $00
 moveLo: .byte <noMove, <robotMove, <robotMove, <crawlMove, <crawlMove, <bombMove, <shotMove
-        .byte <floatMove, <noMove, <robotMove, <robotMove, <robotMove
+        .byte <floatMove, <noMove, <robotMove, <robotMove, <robotMove, <protonMove
 moveHi: .byte >noMove, >robotMove, >robotMove, >crawlMove, >crawlMove, >bombMove, >shotMove
-        .byte >floatMove, >noMove, >robotMove, >robotMove, >robotMove
+        .byte >floatMove, >noMove, >robotMove, >robotMove, >robotMove, >protonMove
 // where the hitbox starts in the pc cell the enemy stands in (levelLoad):
-// the sprite in the cell's top left corner; the wheeled robot and the
-// flame wheel (32 pixels on the pc, 24 here) 4 pixels in; the ones of two
-// rows (21 sprite lines for 32 pc lines) stand on the floor: 11 lower
+// the sprite in the cell's top left corner; the wheeled robot, the flame
+// wheel and Dr. Proton (32 pixels on the pc, 24 here) 4 pixels in; the
+// ones of two rows (21 sprite lines for 32 pc lines) 11 lower: they stand
+// on the floor (Dr. Proton: his craft at the bottom of his two rows)
 eSX:    .byte 0, EN_ROBOT_OX, 4+EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, 0
-        .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, 4+EN_FWHEEL_OX
+        .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, 4+EN_FWHEEL_OX, 4+EN_PROTON_OX
 eSY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, 0
-        .byte EN_FLOAT_OY, EN_BOMB_OY, 11+EN_RABBIT_OY, 11+EN_FIRE_OY, 11+EN_FWHEEL_OY
-.errorif E_FWHEEL != 11, "the per-type tables have 12 entries"
+        .byte EN_FLOAT_OY, EN_BOMB_OY, 11+EN_RABBIT_OY, 11+EN_FIRE_OY, 11+EN_FWHEEL_OY, 11+EN_PROTON_OY
+.errorif E_PROTON != 12, "the per-type tables have 13 entries"
 
 bAct:   .fill NB, 0
 bXL:    .fill NB, 0

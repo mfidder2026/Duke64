@@ -11,6 +11,8 @@ Twee pc-pixels naast elkaar worden één multicolor-pixel. De wielrobot is op de
 32 pixels breed; hij wordt tot 24 pixels versmald.
 Per soort komt er een hitbox uit (de omtrek van alle beelden): EN_x_OX/OY/W/H, in pixels
 binnen de sprite. Gegevens over de vijanden: re-Duke (src/data/actorinfo.js, actors.js).
+Dr. Proton (BOSS, ANIM5) staat apart in BossFrames(): zijn vier beelden kopieert de motor pas
+in een level met hem naar BOSSSPR (src/duke.asm), want bij de andere vijanden is geen plek.
 """
 import os
 import sys
@@ -40,6 +42,12 @@ TYPES = [
     ("FWHEEL", [["/", [("ANIM1", 0), ("ANIM1", 1)], [("ANIM1", 2), ("ANIM1", 3)]],
                 ["/", [("ANIM1", 4), ("ANIM1", 5)], [("ANIM1", 6), ("ANIM1", 7)]]]),
 ]
+# Dr. Proton on his hover craft, 2 x 2 tiles: his head and body over the craft, without and with
+# the jet flame. Facing right (eD = 0) first, then left (actors.asm: eAnim 1)
+BOSS = ("PROTON", [["/", [("ANIM5", 36), ("ANIM5", 37)], [("ANIM5", 38 + 2 * k), ("ANIM5", 39 + 2 * k)]]
+                   for k in (0, 1)] +
+                  [["/", [("ANIM5", 30), ("ANIM5", 31)], [("ANIM5", 32 + 2 * k), ("ANIM5", 33 + 2 * k)]]
+                   for k in (0, 1)])
 
 
 def frame_px(tiles):
@@ -80,23 +88,27 @@ def encode(rows, own):
 
 
 def main():
-    asm = ["// made by tools/enemies_c64.py from ANIM0/1/2/4.DN1 - do not edit"]
+    asm = ["// made by tools/enemies_c64.py from ANIM0/1/2/4/5.DN1 - do not edit"]
     frames_asm = []
+    boss_asm = []
     preview = []
     first = 0
-    for name, frames in TYPES:
+    for name, frames in TYPES + [BOSS]:
+        boss = (name, frames) == BOSS
         pcs = [frame_px(t) for t in frames]
         own = min(range(1, 16), key=lambda c: sum(encode(p, c)[1] for p in pcs))
         mcs = [encode(p, own)[0] for p in pcs]
         xs = [x for m in mcs for r in m for x, v in enumerate(r) if v]
         ys = [y for m in mcs for y, r in enumerate(m) if any(r)]
-        asm.append(".const EN_%-7s= %-3d   // first frame, %d frames" % ("F_" + name, first, len(frames)))
+        if not boss:
+            asm.append(".const EN_%-7s= %-3d   // first frame, %d frames" % ("F_" + name, first, len(frames)))
         asm.append(".const EN_%s_COL = %d" % (name, own))
         asm.append(".const EN_%s_OX = %d" % (name, min(xs) * 2))
         asm.append(".const EN_%s_OY = %d" % (name, min(ys)))
         asm.append(".const EN_%s_W = %d" % (name, (max(xs) - min(xs) + 1) * 2))
         asm.append(".const EN_%s_H = %d" % (name, max(ys) - min(ys) + 1))
-        first += len(frames)
+        if not boss:
+            first += len(frames)
         for m in mcs:
             data = []
             for y in range(21):
@@ -107,11 +119,15 @@ def main():
                     for p in range(4):
                         v = v * 4 + r[b * 4 + p]
                     data.append(v)
-            frames_asm.append("        .byte " + ", ".join("$%02x" % v for v in data) + ", 0")
+            (boss_asm if boss else frames_asm).append("        .byte " + ", ".join("$%02x" % v for v in data) + ", 0")
         preview.append((name, pcs, mcs, own))
     asm.append(".const EN_FRAMES = %d" % first)
     asm.append(".macro EnemyFrames() {")
     asm += frames_asm
+    asm.append("}")
+    asm.append(".const EN_BOSSFRAMES = %d" % len(BOSS[1]))
+    asm.append(".macro BossFrames() {")
+    asm += boss_asm
     asm.append("}")
     open(os.path.join(ROOT, "src", "gen", "enemies.asm"), "w").write("\n".join(asm) + "\n")
     # preview: per frame the pc picture and the C64 sprite, 4x

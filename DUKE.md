@@ -147,7 +147,9 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
       ertussen (2026-12-02); uit te spelen: 1, gang, 3, 4, 5, 6, C. Zie "Alle levels van diskette".
 - [x] Level 7 uitspeelbaar (2026-12-05): de robohand, zijn gleuf en de rode balk. Zie "De robohand".
 - [x] Levels 8 en A uitspeelbaar (2026-12-06): de grijphaken. Zie "De grijphaken".
-- [ ] Levels 9 en B (Dr. Proton) uitspeelbaar maken.
+- [x] Level 9 uitspeelbaar (2026-12-06): de sprong van de pc. Zie "De sprong van de pc".
+- [x] Level B uitspeelbaar (2026-12-06): Dr. Proton, en zijn vlucht beëindigt de aflevering.
+      Zie "Dr. Proton: level B".
 
 ### Valkuilen bij testen (gemeten 2026-11-30)
 - Zonder warp duurt het van-schijf-laden van de 51 KB-prg 10–25 s. Testen
@@ -553,21 +555,23 @@ de haken vanaf level 9.
 
 | Level (bestand) | Uitgang | Voorwerpen | Wat in de weg zit |
 |---|---|---|---|
-| 1 | ja | 84 / 89 | |
+| 1 | ja | 89 / 89 | |
 | gang (2) | ja | – | |
-| 3 | ja | 36 / 53 | |
+| 3 | ja | 46 / 53 | |
 | 4 | ja | 106 / 106 | |
 | 5 | ja (schoenen) | 43 / 53 | |
 | 6 | ja (schoenen) | 198 / 198 | |
 | 7 | ja (schoenen) | 44 / 48 | (2026-12-05) de robohand legt de balk; zie "De robohand" |
-| 8 | ja (schoenen, haken) | 73 / 84 | (2026-12-06) zie "De grijphaken" |
-| 9 | **nee** | 14 / 61 | de groene sleutel (77,23) ligt bij de raketten bovenin; route niet uitgezocht |
+| 8 | ja (schoenen, haken) | 74 / 84 | (2026-12-06) zie "De grijphaken" |
+| 9 | ja (schoenen) | 58 / 61 | (2026-12-06) de sprong van de pc; zie "De sprong van de pc" |
 | A | ja (schoenen, haken) | 32 / 42 | (2026-12-06) de balk van de robohand en de haken |
-| B | **nee** | 86 / 101 | Dr. Proton (eindbaas) zit nog niet in het spel |
-| C | ja (schoenen) | 41 / 92 | |
+| B | geen uitgang: Dr. Proton bereikbaar (schoenen, haken) | 101 / 101 | (2026-12-06) zijn vlucht beëindigt de aflevering; zie "Dr. Proton" |
+| C | ja (schoenen, haken) | 91 / 92 | na Dr. Proton nooit bereikt, net als op de pc |
 
-Na level 9 kom je dus nog niet verder. De controle speelt de sprongen van `player.asm`
-na. Wat ze niet nadoet, kan op de C64 anders uitvallen:
+(Cijfers van 2026-12-06, met de sprong en het grijpbereik van de pc.) Alle levels zijn uit te
+spelen.
+De controle speelt de sprongen van `player.asm` na. Wat ze niet nadoet, kan op de C64 anders
+uitvallen:
 - vijanden;
 - de wind van de ventilatoren;
 - dat Duke op de pc 16 pixels breed en 32 hoog is, en hier 10 bij 20.
@@ -590,10 +594,9 @@ na. Wat ze niet nadoet, kan op de C64 anders uitvallen:
   frame, en daar is in de VIC-bank geen 1 KB meer voor.
 
 **Nog niet gedaan:**
-- de springrobot (2 x 3 tegels), helikopter, slang, Dr. Proton, de wind van de ventilatoren,
+- de springrobot (2 x 3 tegels), helikopter, slang, de wind van de ventilatoren,
   de gang-bonussen;
 - het water spiegelt niet;
-- level 9 uitzoeken: de uitgang is nog niet bereikbaar.
 
 ## Level 7 uitgezocht, tools ook voor Windows (2026-12-02)
 
@@ -899,7 +902,7 @@ Level 8 is hier bestand 8 (`WORLDAL8.DN1`); op het scherm heet het LEVEL 7.
 - `player.asm`: `fall` laat Duke hangen (`hang`) als zijn hoofd tegen een rooster komt en hij
   `hookOn` heeft. `hanging` doet de rest. Bij omhoog (opnieuw ingedrukt, want omhoog is ook
   springen) trekt hij zich in 9 beelden van 4 pixels op (`pull`, `climbT`). Daarna staat hij
-  op het rooster. Bij een treffer blijft hij hangen.
+  op het rooster. Bij een treffer laat hij los (sinds "De sprong van de pc", zoals op de pc).
 - De oude laddercode van de motor is eruit (Duke 1 heeft geen ladders). Dat scheelt 109 bytes
   in het lage blok.
 - Frame 7 van Duke is nu de hangpose van de pc (MAN2, frame 8 en 4) in plaats van de
@@ -930,3 +933,174 @@ Level 8 is hier bestand 8 (`WORLDAL8.DN1`); op het scherm heet het LEVEL 7.
 
 **Geheugen:** het lage blok loopt nu tot $3f3d (195 bytes vrij), het hoge blok nog steeds tot
 $cfc9 (54 bytes vrij).
+
+## De sprong van de pc: level 9 (2026-12-06)
+
+Level 9 is hier bestand 9 (`WORLDAL9.DN1`); op het scherm heet het LEVEL 8.
+
+**Waarom level 9 niet ging:**
+- De sleutel (77,23) is magenta (0x3047), niet groen. Hij ligt in een kamertje onder drie
+  raketten, bovenin. De uitgang (80,45) zit achter magenta deuren (kolom 75); het slot staat op
+  (73,45).
+- Naar boven gaat het met sprongen die op de pc precies passen:
+  - treden van 4 tegels (64 px, de schoenen) langs de muur links: (7,44), (6,40), (7,36);
+  - zwevende pilaren met gaten van 4 tot 6 tegels;
+  - sprongen tot 9 tegels opzij.
+- Onze sprong was een parabool: 58 px hoog (77 met de schoenen), maar maar 76 px ver (88 met
+  de schoenen), want Duke viel snel, tot 6 px per beeld. Op de pc gaat de sprong 120 px ver,
+  136 met de schoenen.
+
+**De sprong van de pc** (re-Duke `physics.js` en `player.js`; een pc-beeld is 1/16 seconde):
+- Lopen: 8 pixels per beeld.
+- Stijgen volgens een tabel: 13, 11, 9, 7, 5, 3, 0, 0, 0 pixels per beeld, samen 48 px. In de
+  laatste drie beelden zweeft hij.
+- Met de schoenen: 15, 13, 11, 9, 7, 5, 3, 1, 0, samen 64 px.
+- Loslaten maakt de sprong niet lager. Een plafond breekt hem af.
+- Vallen: 8 pixels per beeld, zonder versnelling. Zakt Duke onder in het beeld (y 132 of meer,
+  dat is 20 tot 32 px onder zijn gewone plek), dan valt hij 16 pixels per beeld.
+- Een treffer haalt hem uit zijn sprong en van het rooster. Re-Duke: de schade zet de boog, het
+  vallen en het grijpen terug.
+
+**Hier:** 4 C64-beelden per pc-beeld. Duke liep al 2 px per beeld, dat is 8/4. De sprong volgt
+nu dezelfde verhouding:
+- `player.asm`:
+  - `arcTab` heeft twee rijen; de schoenen zetten `arcOff` op de tweede.
+  - `jt` telt de beelden van de sprong. Bij `JTEND` (36) is het stijgen voorbij en valt hij.
+  - `fall` neemt de stijging uit de tabel. Anders valt hij 2 px per beeld (`FALLV`), en 4 px
+    (`FALLV2`) zodra hij meer dan 24 px (`CASC`) onder de plek is waar hij het laatst stond
+    (`gyL`/`gyH`).
+  - `GRAV`, `MAXVY`, `JUMPV`, `JUMPVB` en `JUMPCUT` zijn weg.
+- Hoogte en breedte zijn nu die van de pc. Alles gaat 20% trager dan op de pc, net als het
+  lopen al deed: 12,5 pc-beelden per seconde in plaats van 16.
+- Een treffer (`hurt` in `actors.asm`) geeft geen sprongetje meer. Duke valt, en laat een
+  rooster los.
+- `tools/levelcheck.py` rekent met dezelfde sprong. Hij probeert nu ook sprongen waarbij Duke
+  eerst recht omhoog gaat en pas later opzij. Die zijn nodig voor de treden langs een muur.
+
+**Getest in VICE:**
+- `:PAT=16 :TX=63 :TY=50` (level 1): recht omhoog van y 796 naar 748, dus 48 px. Hij zweeft,
+  valt 2 px per beeld en landt na ongeveer 60 beelden.
+- Met `:GIVE=64`: 64 px hoog (y 732).
+- `:PAT=17 :TX=34 :TY=50 :GIVE=64`: opzij van x 547 naar 683, dus 136 px, net als op de pc.
+- Zonder schoenen werd de sprong opzij onderbroken: een vijand raakte Duke, en die treffer
+  haalde hem uit zijn sprong. Dat klopt met de pc. De breedte zonder schoenen (120 px) is
+  daarom berekend en niet gemeten.
+- `:PAT=18 :TX=74 :TY=20 :GIVE=64 :START_LEVEL=14` (level 9):
+  - Duke schiet de raket (76,20) weg, valt door het gat en pakt de magenta sleutel (`keys` = 8).
+  - Hij springt terug op het platform (y 316); de HUD toont de M.
+- Opnieuw gedaan, met hetzelfde resultaat:
+  - `:PAT=13` in level 7: met de sleutel de hal weer in, y 684.
+  - `:PAT=14` in level 8: hangen, erlangs en erop klimmen.
+- `:PAT=15` in level 8 krijgt nu een tweede sprong. Bij de eerste raakt een schot Duke en valt
+  hij; bij de tweede hangt hij (y 1088).
+- flowtest en toetsentest: alles goed.
+
+**Wat het oplevert** (`tools/levelcheck.py`, alle levels opnieuw):
+
+| Level | Eerst | Nu |
+|---|---|---|
+| 1 | 84 / 89 | 89 / 89 |
+| 3 | 36 / 53 | 46 / 53 |
+| 9 | geen uitgang, 14 / 61 | uitgang, 58 / 61 |
+| B | 86 / 101 | 96 / 101 (nog altijd Dr. Proton) |
+| C | 41 / 92 | 91 / 92 |
+
+Levels 4, 5, 6, 7, 8 en A blijven gelijk (8: uitgang, 73 / 84). De 3 voorwerpen die in level 9
+ontbreken, zijn de ballonnen op rij 10, boven de raketten.
+
+Levels 9, A en C zijn niet helemaal in VICE uitgespeeld. Wel getest: de sprong, en in level 9
+het stuk met de raket en de sleutel.
+
+**Geheugen:** het lage blok loopt tot $3f8d (115 bytes vrij), het hoge blok tot $cfc9 (54 bytes
+vrij).
+
+## Dr. Proton: level B (2026-12-06)
+
+Level B is hier bestand B (`WORLDALB.DN1`); op het scherm heet het LEVEL 10. Het heeft geen
+uitgang. Dr. Proton (0x3043) staat in een hal op (77,40), boven vloerpunten en twee pilaren.
+
+**Eerst: bij hem komen.** `tools/levelcheck.py` zei 96 van 101, en Dr. Proton was niet te
+halen. Twee dingen weken af van de pc:
+- De haken grijpen op de pc een rooster 40 px boven Dukes voeten, elk beeld dat hij stijgt
+  (re-Duke `player.js`: rij `(dukeY-40)>>4`). Hier pas als zijn hoofd ertegen stootte. Nu kijkt
+  `fall` bij het stijgen `REACH` (20) px boven zijn hoofd, zoals op de pc.
+- Het ACME-bord (0x302A) kreeg het soort van zijn achtergrond niet mee (`tools/pclevel.py`). Nu
+  wel.
+- Daarna zegt levelcheck: "Dr. Proton: bereikbaar", 101 van 101. Een level met 0x3043 geldt als
+  gehaald als Duke binnen 8 kolommen en 6 rijen van hem kan komen.
+
+**Wat de pc doet** (re-Duke `behaviour.js` en `playView.js`; een pc-beeld is 4 van onze beelden):
+- 10 punten. Een treffer kost er een.
+- Aanloop: een teller loopt op. Halverwege schiet hij één keer naar de kant waar Duke is. Daarna
+  duikt hij naar Duke toe: 12 beelden lang 8 px opzij per beeld (niet door een muur). In de
+  hoogte gaat hij volgens een tabel omlaag en weer terug: +128, 92, 64, 32, 16, 8, -8, -16, -32,
+  -64, -92, -128 in 1/8 px, samen 42 px diep.
+- De aanloop duurt 1, 17, 33 of 49 pc-beelden. Na 1 schiet hij niet.
+- Met 1 punt over vlucht hij (alleen 0x3043; 0x3042 uit aflevering 3 sterft). Hij en de camera
+  stijgen 16 px per pc-beeld, en Duke kan niet schieten. Na 30 pc-beelden is hij weg. Dan komen
+  er 100000 punten bij, en het einde van de aflevering volgt. Level C (na de gang) speelt de pc
+  nooit.
+
+**Hier:**
+- `tools/enemies_c64.py`: zijn 4 beelden (ANIM5 30-41: kop en lijf boven het zweefschip, zonder
+  en met vlam, naar rechts en naar links), 32 x 32 tot een sprite van 24 x 21 samengeperst, net
+  als de andere vijanden van twee rijen. Ze staan apart in `BossFrames()`.
+- Bij de vijandsprites was geen plek meer. `protonInit` kopieert de beelden daarom naar
+  `BOSSSPR` ($7f00): de laatste twee rij-plekken van de kaart. Level B gebruikt er 81 van de 96.
+  `tools/pclevel.py` meldt het als een level met Dr. Proton er meer dan 94 nodig heeft.
+- `actors.asm`: vijandsoort `E_PROTON` (12), met `protonMove`:
+  - aanloop (`prT`, `prG`): hij kijkt naar Duke, en schiet halverwege uit zijn midden
+    (`fireShotY`);
+  - duikvlucht (`prS`, 48 beelden): 2 px opzij per beeld en `swoopT`, de tabel van de pc
+    verdeeld over 4 beelden;
+  - de volgende aanloop kiest `$d012` (de pc kiest hem met de beeldteller).
+- `hitEnemy` neemt Dr. Proton zijn laatste punt niet af. Bij 1 punt vlucht hij: `SFX_BOSS`, en
+  `prEsc` telt. Zolang hij en de camera lager zijn dan 32 px, stijgt hij 4 px per beeld. `prRise`
+  laat de camera meegaan (`follow`), blokkeert het geweer (`fire`) en verbergt Duke, die onder
+  in beeld achterblijft (`spritePos`). Na 120 beelden zet hij `quit` op 3.
+- `gameFlow`: bij `quit` 3 komen er 100000 punten bij, en `ending` volgt (de gesprekken en
+  "TO BE CONTINUED"). Daarna komt het titelscherm.
+- Anders dan de pc:
+  - Hij begint te vluchten zodra hij 1 punt heeft. De pc wacht tot hij in beeld is, maar hij is
+    net geraakt, dus dat is hij al.
+  - Duke wordt niet 1 beeld stilgezet.
+  - Raakt Dr. Proton Duke, dan doet dat pijn, zoals bij de andere vijanden. Of de pc dat ook
+    doet, staat niet in re-Duke.
+  - Re-Duke laat de kogel van Duke op de pc ontstaan op voetlijn − 29. Hier is dat voetlijn − 12
+    (`fire`: 8 onder zijn hoofd), en Dr. Proton is 21 lijnen hoog in plaats van 32. Uitgerekend
+    komt het op hetzelfde neer: van de pilaar af raakt Duke hem op beide machines alleen als hij
+    springt.
+
+**Geheugen:**
+- De 18 uitgeschreven `Shift`-routines (een per richting en buffer, samen ±2,5 KB) zijn er nog 2,
+  een per buffer. X loopt over de kolommen van de buffer die beschreven wordt, Y over die van de
+  gelezen buffer, met Y = 80 + dy*40 + dx. Dat kost per stap 40 keer `dey`, 80 cycli.
+- `disk.asm` staat nu in het lage blok, want het hoge blok liep over in een AUTO+MARKS-bouw.
+- Het lage blok loopt nu tot $3b7c (1155 bytes vrij), het hoge tot $cdf1 (526 bytes vrij).
+
+**Getest in VICE:**
+- VERIFY na het nieuwe schuiven: geen fout. Naar rechts (127 stappen, met de val aan het begin),
+  naar links (92 stappen) en omhoog met de lift (27 stappen).
+- `:PAT=19 :START_LEVEL=18 :TX=79 :TY=44` (nieuw): Duke staat op de pilaar en springt en schiet
+  steeds naar rechts.
+  - Dr. Proton duikt, schiet en wordt geraakt: 10 → 1.
+  - Dan vlucht hij. De camera gaat mee van y 620 naar 133, en Duke is weg.
+  - `quit` wordt 3, de score 100000, en het eerste gesprek van het einde verschijnt.
+  - Niet elke keer: de aanloop is willekeurig, en in een van de runs verloor Duke eerst een
+    leven.
+- `:PAT=14` (level 8): hangen op y 704, langs het rooster van x 277 naar 317, erop op y 668.
+- `:PAT=15` (level 8): door het grijpbereik hangt Duke nu al bij de eerste sprong (y 1088). De
+  tweede keer omhoog trekt hem erop (y 1052).
+- `:PAT=18` (level 9): de magenta sleutel, en terug op het platform (y 316).
+- flowtest en toetsentest: alles goed.
+
+**Wat het oplevert** (`tools/levelcheck.py`, alle levels opnieuw, met het grijpbereik en het
+ACME-bord):
+- Level 8: 74 van 84 (was 73).
+- Level B: Dr. Proton bereikbaar, 101 van 101 (was 96, en Dr. Proton niet te halen).
+- Levels 1, 3, 4, 5, 6, 7, 9, A en C: hetzelfde als eerst; ze hebben allemaal een bereikbare
+  uitgang.
+
+Level B is niet helemaal in VICE uitgespeeld (vanaf de start). Wel getest: het gevecht met
+Dr. Proton en zijn vlucht tot het einde.
+

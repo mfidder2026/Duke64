@@ -30,7 +30,21 @@
         .byte 30,$ff, 25,$f6, 50,$fe, 20,$f7, 50,$ff, 10,$fe, 255,$ff, 255,$ff
     } else .if (PAT == 15) {        // level 8, :GIVE=64 :TX=73 :TY=73: shoot the box (77,73), pick up
         // the hooks, jump onto the belt (81-84,71), then up against the grating (78-89,67): he hangs
-        .byte 30,$ff, 10,$ef, 30,$ff, 40,$f7, 25,$f6, 20,$ff, 30,$fe, 60,$fe, 255,$ff, 255,$ff
+        // (the hooks reach 20 pixels over his head, as on the pc); the second up pulls him onto it
+        .byte 30,$ff, 10,$ef, 30,$ff, 40,$f7, 25,$f6, 20,$ff, 30,$fe, 30,$ff, 30,$fe, 255,$ff, 255,$ff
+    } else .if (PAT == 16) {        // wait 5 s, then one jump straight up (level 1, :TX=63 :TY=50:
+        // ten free rows; the pc's arc: 48 pixels up, 64 with :GIVE=64)
+        .byte 250,$ff, 10,$fe, 255,$ff
+    } else .if (PAT == 17) {        // wait 5 s, then one jump to the right, right held on
+        .byte 250,$ff, 10,$f6, 200,$f7, 255,$ff
+    } else .if (PAT == 18) {        // level 9, :GIVE=64 :TX=74 :TY=20: shoot the rocket (76,20), drop
+        // through its hole into the key room, take the magenta key (77,23), back under the hole,
+        // jump, and at the top of the jump to the left: onto the platform (row 21)
+        .byte 30,$ff, 10,$ef, 60,$ff, 16,$f7, 40,$ff, 12,$f7, 12,$fb, 36,$fe, 10,$fb, 255,$ff
+    } else .if (PAT == 19) {        // level 11 (file B), :START_LEVEL=18 :TX=79 :TY=44: on the pillar
+        // in Dr. Proton's arena, jumping and firing to the right while he swoops past
+        .byte 30,$ff
+        .for (var k=0; k<60; k++) .byte 8,$ee, 40,$ef
     } else {                        // 5 and others: stand still
         .byte 255,$ff
     }
@@ -64,7 +78,7 @@
     lda #[g >> 7] & 1
     sta hookOn
     .if ((g & 64) != 0) {
-        lda #JUMPVB
-        sta jumpV
+        lda #ARCB
+        sta arcOff
     }
 }

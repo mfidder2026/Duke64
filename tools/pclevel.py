@@ -162,8 +162,9 @@ LOOSE = {0x3050: "football", 0x3051: "turkey", 0x3052: "soda", 0x3053: "floppy",
          0x3055: "flag", 0x3056: "radio", 0x3044: "keyR", 0x3045: "keyG", 0x3046: "keyB", 0x3047: "keyM"}
 # enemies: the E_ types of src/actors.asm; the others are not in the engine yet and are left out
 ENEMY = {0x3010: 1, 0x300D: 2, 0x3016: 3, 0x3017: 4, 0x3031: 5,
-         0x300B: 7, 0x3057: 8, 0x303B: 9, 0x303C: 10, 0x300E: 11}
-ENEMY_DY = {7: -1, 9: -1, 10: -1, 11: -1}     # two rows high: the sprite starts a row up
+         0x300B: 7, 0x3057: 8, 0x303B: 9, 0x303C: 10, 0x300E: 11, 0x3043: 12}
+ENEMY_DY = {7: -1, 9: -1, 10: -1, 11: -1, 12: -1}     # two rows high: the sprite starts a row up
+PROTON = 12                     # Dr. Proton: his frames take the last two map row slots (BOSSSPR)
 LEFT_OUT = {0x300C: "springrobot (2 x 3 tegels: te groot voor een sprite)",
             0x3001: "lift",
             0x3019: "instortende brug (vaste planken)", 0x302A: "ACME-bord (staat stil)",
@@ -393,10 +394,11 @@ class Level:
                     for dy in (-2, -1, 0):
                         b = res[y + dy][x]
                         at(x, y + dy, self.tile(("reactor", b), over(self.under(b), "OBJECT1", 40), fx="hurt"))
-                elif v == 0x302A:                   # ACME sign, 2 x 1
-                    for dx in (0, 1):
+                elif v == 0x302A:                   # ACME sign, 2 x 1: hangs in a wall or under a
+                    for dx in (0, 1):               # ceiling, solid as the map under it says
                         b = res[y][x + dx]
-                        at(x + dx, y, self.tile(("acme", dx, b), over(self.under(b), "OBJECT1", 33 + dx)))
+                        at(x + dx, y, self.tile(("acme", dx, b), over(self.under(b), "OBJECT1", 33 + dx),
+                                                self.tiles[self.plain(b)]["kind"]))
                 elif v == 0x3019:                   # bridge: planks to the right over the gap
                     xx = x
                     while xx < W and (xx == x or not solid(res[y][xx])):
@@ -601,6 +603,8 @@ class Level:
             problems.append("meer dan één brugrij")
         if len(stored) + 1 > NROWSLOTS:
             problems.append("%d rijen, er zijn %d plekken" % (len(stored) + 1, NROWSLOTS))
+        if any(e[0] == PROTON for e in en) and len(stored) + 1 > NROWSLOTS - 2:
+            problems.append("%d rijen: met Dr. Proton zijn er %d plekken" % (len(stored) + 1, NROWSLOTS - 2))
         if len(self.slots) > MAXSLOT:
             problems.append("%d bewegende tekens, hoogstens %d" % (len(self.slots), MAXSLOT))
 

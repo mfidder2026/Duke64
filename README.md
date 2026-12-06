@@ -15,11 +15,11 @@ progress of the port is in [DUKE.md](DUKE.md).
 | A new game: Dr. Proton (`BADGUY.DN1`) and Duke (`DUKE.DN1`) speak, the text in a box on the picture | done; the ending of episode 1 uses the faces too |
 | Help (story, keys), ordering, credits, high score, intermezzo messages | texts from `DN1.EXE`; the two IMPORTANT INFORMATION help pages are missing |
 | Duke | the PC sprites (`MAN0`-`MAN3`), converted by `tools/duke_c64.py`: colours and shape as close as a multicolor sprite allows |
-| Scroll engine, physics, HUD, sound | working, at 50 frames per second |
+| Scroll engine, physics, HUD, sound | working, at 50 frames per second; the jump is the PC's (its arc table and fall, 4 C64 frames per PC frame), so it goes as high and as far as on the PC |
 | Level 1 (`WORLDAL1.DN1`, 128 x 90 tiles) | playable: the PC map and tiles (`tools/pclevel.py`), boxes and items, the red key, lock and doors, cameras, spikes, the exit |
-| Enemies | small and wheeled robots (with shots), wall crawlers, bouncing and spiky bombs, floating robots, rabbits, fire monsters, flame wheels, from the PC graphics (`tools/enemies_c64.py`); not yet: the jumping robot, helicopter, snake, Dr. Proton |
+| Enemies | small and wheeled robots (with shots), wall crawlers, bouncing and spiky bombs, floating robots, rabbits, fire monsters, flame wheels, and Dr. Proton on his hover craft (charges, fires, swoops, flees with his last point), from the PC graphics (`tools/enemies_c64.py`); not yet: the jumping robot, helicopter, snake |
 | Machinery | collapsing bridge, lifts, flamethrowers, dynamite boxes, rockets, keys/locks/doors in four colours, access card and force fields, teleporters, conveyor belts, jump boots, the robohand with its slot and the red girder, grappling hooks (`src/props.asm`, `src/actors.asm`, `src/player.asm`) |
-| Episode 1 | all 12 PC maps load from the disk, in the PC's order with the hallway and the texts between them; levels 1-7, 9 and 11 (as the HUD numbers them) can be finished (`tools/levelcheck.py`), 8 and 10 not yet (level 8's route is not worked out, Dr. Proton is missing in 10; see DUKE.md) |
+| Episode 1 | all 12 PC maps load from the disk, in the PC's order with the hallway and the texts between them; levels 1-10 (as the HUD numbers them) can be finished (`tools/levelcheck.py`). Level 10 has no exit: as on the PC, Dr. Proton's escape ends the episode (100000 points, then the ending), so level 11 is never reached in play (it can be finished too, with `:START_LEVEL=20`) |
 | Music | the engine's own (the PC has only sound effects) |
 
 The scroll engine comes from an earlier original game in this repository; its levels, bosses and

@@ -4,18 +4,26 @@
 //  Position in world pixels: px = left edge of the hitbox, py = its top
 //  (PW x PH). py also has 4 fraction bits (pyS = py*16 + fraction); the
 //  vertical speed vy is in 1/16 pixels per frame.
+//  The jump is the pc's (re-Duke physics.js), a pc frame being STEP of
+//  ours: he walks 8 pixels a pc frame, rises by the arc table (48 pixels,
+//  64 with the boots; up released early does not cut it), and falls 8
+//  pixels a pc frame, 16 once well below where he stood.
 //  Joystick: left/right run, up jumps, fire shoots. With the grappling
 //  hooks he hangs from a grating: up pulls him onto it, down lets go.
 // =====================================================================
 
 .const PW       = 10
 .const PH       = 20
-.const RUNSPD   = 2
-.const GRAV     = 5
-.const MAXVY    = 96
-.const JUMPV    = -96           // about 3.5 tiles high
-.const JUMPVB   = -111          // with the jump boots: 4/3 as high (pc: 48 and 64 pixels)
-.const JUMPCUT  = -32           // up released early: a lower jump
+.const RUNSPD   = 2             // the pc's 8 pixels a pc frame
+.const STEP     = 4             // our frames per pc frame
+.const ARCN     = 9             // steps in the pc's jump arc (arcTab)
+.const ARCB     = ARCN          // arcOff with the jump boots: their row of arcTab
+.const JTEND    = ARCN*STEP     // jt when the rise is over: he falls
+.const FALLV    = 8*16/STEP     // falling: the pc's 8 pixels a pc frame,
+.const FALLV2   = 16*16/STEP    // and 16 once this far below where he stood
+.const CASC     = 24            // (the pc: Duke 20-32 pixels under his place in the view)
+.errorif STEP != 4, "fall: jt/STEP is two shifts"
+.const REACH    = 32+8-PH       // the hooks grip a grating this far over his head
 .const CLIMBN   = 9             // pulling himself up onto a grating: frames,
 .const CLIMBV   = 4             // and pixels a frame (his height and the grating's row)
 .errorif CLIMBN*CLIMBV != PH+16, "the pull-up must end with him on the grating"
@@ -79,6 +87,12 @@ playerInit: {
         lda rsYH
         sta pyH
         jsr syncPyS
+        lda pyL                 // where he last stood (the fall: fall)
+        sta gyL
+        lda pyH
+        sta gyH
+        lda #JTEND              // not jumping
+        sta jt
         lda #0
         sta vy
         sta onGnd
@@ -344,8 +358,17 @@ sh:     lda kb4
         rts
 }
 lsHeld: .byte LSLOCK            // frames left SHIFT was down without a cursor key
-jumpV:  .byte JUMPV             // the jump's speed (the boots make it JUMPVB)
+arcOff: .byte 0                 // the jump's row of arcTab (the boots make it ARCB)
+jt:     .byte JTEND             // the jump: frames since it began (JTEND: falling)
+gyL:    .byte 0                 // py where he last stood (fall: when the fall speeds up)
+gyH:    .byte 0
 climbT: .byte 0                 // frames left of pulling himself up onto a grating
+// the pc's jump (re-Duke physics.js): pixels risen per pc frame, here in
+// 1/16 pixels per frame of ours; a row of ARCN steps without and with the boots
+.const PXF = 16/STEP            // pixels a pc frame -> 1/16 pixels a frame of ours
+arcTab: .byte 13*PXF, 11*PXF, 9*PXF, 7*PXF, 5*PXF, 3*PXF, 0, 0, 0
+        .byte 15*PXF, 13*PXF, 11*PXF, 9*PXF, 7*PXF, 5*PXF, 3*PXF, 1*PXF, 0
+.errorif * - arcTab != 2*ARCN, "arcTab: two rows of ARCN steps"
 
 // port A with one keyboard column low; a test build (-define KEYTEST)
 // reads kFake+column instead, which tools/keytest.py fills through the
@@ -407,21 +430,11 @@ walk:   lda pressed
         beq !+
         lda liftOn
         bne !+
-        lda jumpV
-        sta vy
-        lda #0
+        lda #0                  // the arc from its first step (fall)
+        sta jt
         sta onGnd
         lda #SFX_JUMP
         jsr sfx
-!:      lda pressed             // up released while still rising fast: cut
-        and #J_UP
-        bne !+
-        lda vy
-        bpl !+
-        cmp #JUMPCUT
-        bcs !+
-        lda #JUMPCUT
-        sta vy
 !:      jsr fall
         jmp animate
 }
@@ -600,16 +613,37 @@ rowAt: {
 }
 
 // ---------------------------------------------------------------------
-// gravity, vertical movement, landing and the head against the ceiling
+// the jump's arc or the fall, vertical movement, landing and the head
+// against the ceiling
 fall: {
-        lda vy
+        ldx jt                  // rising: the arc, a step every STEP frames
+        cpx #JTEND
+        bcs down
+        inc jt
+        txa
+        lsr
+        lsr
         clc
-        adc #GRAV
-        bmi !+
-        cmp #MAXVY
-        bcc !+
-        lda #MAXVY
-!:      sta vy
+        adc arcOff
+        tax
+        lda #0
+        sec
+        sbc arcTab,x
+        jmp setv
+down:   lda pyL                 // falling: faster once well below where he stood
+        sec
+        sbc gyL
+        tax
+        lda pyH
+        sbc gyH
+        bmi slow
+        bne fast
+        cpx #CASC+1
+        bcc slow
+fast:   lda #FALLV2
+        bne setv
+slow:   lda #FALLV
+setv:   sta vy
         ldx #0                  // npyS = pyS + vy
         cmp #$80
         bcc !+
@@ -652,9 +686,12 @@ fall: {
         jsr cellOf
         sta ty
         cmp tyO
-        beq apply
-        jsr standRow
-        bcc apply
+        bne !+
+        jmp apply
+!:      jsr standRow
+        bcs !+
+        jmp apply
+!:
         jsr rowTop              // land: feet on top of row ty
         lda wL
         sec
@@ -667,7 +704,28 @@ fall: {
         sta vy
         jmp snapped
 
-rising: lda #0
+rising: lda hookOn              // with the hooks: a grating in the row REACH
+        beq head                // pixels over his head, and he hangs from it
+        lda npyL                // (the pc probes 8 pixels over its Duke, who is
+        sec                     // 32 pixels high: re-Duke dukeProbeRows)
+        sbc #REACH
+        sta wL
+        lda npyH
+        sbc #0
+        bcc head                // (the top of the level)
+        sta wH
+        jsr cellOf
+        sta ty
+        jsr grateRow
+        bcc head
+        inc ty                  // his head just under it
+        jsr rowTop
+        lda #1
+        sta hang
+        lda #SFX_HIT
+        jsr sfx
+        jmp stop
+head:   lda #0
         jsr rowAt
         sta tyO
         lda npyL
@@ -680,21 +738,15 @@ rising: lda #0
         beq apply
         jsr solidRow
         bcc apply
-        lda hookOn              // a grating, and he has the hooks: he hangs from it
-        beq !+
-        jsr grateRow
-        bcc !+
-        lda #1
-        sta hang
-        lda #SFX_HIT
-        jsr sfx
-!:      lda tyO                 // head against the ceiling: top of the old row
-        sta ty
+        lda tyO                 // head against the ceiling: top of the old row,
+        sta ty                  // and the rise is over
         jsr rowTop
-        lda wL
+stop:   lda wL
         sta npyL
         lda wH
         sta npyH
+        lda #JTEND
+        sta jt
         lda #0
         sta vy
 snapped:
@@ -727,8 +779,14 @@ ground: lda #0
         jsr rowAt
         jsr standRow
         bcc done
-        lda #1
+        lda #1                  // he stands (also on a ledge he rises into)
         sta onGnd
+        lda #JTEND
+        sta jt
+        lda pyL
+        sta gyL
+        lda pyH
+        sta gyH
         lda #0
         sta vy
         jsr syncPyS
@@ -795,6 +853,7 @@ stand:  lda face
 .const BOXB = 104
 .const FALLCAM = 16              // vy from which the camera follows a fall at once
 .const PANICY  = 136             // him this low in the view: the camera at full speed
+.const BOSSRISE = 4             // Dr. Proton flees: he and the camera rise (actors.asm)
 camFast: .byte 0                  // 1: moveCam at 7 pixels a frame, steps every frame
 follow: {
         lda camXL
@@ -805,6 +864,18 @@ follow: {
         sta nYL
         lda camYH
         sta nYH
+        lda prRise              // Dr. Proton flees: the camera rises with him
+        beq !+
+        lda #0
+        sta camFast
+        lda nYL
+        sec
+        sbc #BOSSRISE
+        sta nYL
+        bcs cl
+        dec nYH
+cl:     jmp clampN
+!:
         // x: px - camX
         lda pxL
         sec
@@ -914,7 +985,8 @@ spritePos: {
         clc
         adc #32-PH
         sta sprY
-!:      lda dieT                // dead: gone
+!:      lda dieT                // dead: gone; also while the camera rises
+        ora prRise              // with Dr. Proton and leaves him behind
         bne off
         lda invT                // hurt: he blinks
         and #4
@@ -940,6 +1012,7 @@ hid:    sta spY
         lda boomT               // an explosion takes slot 7
         bne joff
         lda dieT
+        ora prRise
         bne jhid
         lda invT                // same blink as the body
         and #4
