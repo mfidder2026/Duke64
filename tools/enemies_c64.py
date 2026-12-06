@@ -61,11 +61,15 @@ JUMP = ("JUMP", [["/"] + [[("ANIM0", t[2 * r]) if t[2 * r] is not None else None
 JUMP_HIT = (0, 1, 3, 4)             # the frames on the ground: the hitbox
 # apart: name -> (macro, its frames are shown twice as high)
 APART = {"PROTON": ("BossFrames", False), "JUMP": ("JumpFrames", True)}
+# the helicopter, 4 x 2 tiles (re-Duke behaviour.js 0x3022, heliCells): level, the rotor of
+# [0x6F1] 0 and 1 (ANIM3 40-47) over the body (ANIM3 24-27). 64 x 32 to 48 x 21: two sprites side
+# by side. Only the rows of the rotor differ; the motor swaps them (actors.asm heliRotor)
+HELI = [["/", [("ANIM3", t + c) for c in range(4)], [("ANIM3", 24 + c) for c in range(4)]] for t in (40, 44)]
 
 
-def frame_px(tiles):
-    """the pc pixels (None = transparent), squeezed to at most 24 columns and 21 rows. tiles is
-    a row of tiles side by side, or ["/", row, row, ...] for rows of tiles under each other"""
+def frame_px(tiles, width=24):
+    """the pc pixels (None = transparent), squeezed to at most `width` columns and 21 rows. tiles
+    is a row of tiles side by side, or ["/", row, row, ...] for rows of tiles under each other"""
     bands = tiles[1:] if tiles and tiles[0] == "/" else [tiles]
     rows = []
     for band in bands:
@@ -80,15 +84,16 @@ def frame_px(tiles):
                 row += [pclevel.EGA2C64[px[y * 16 + x]] if mk[y * 16 + x] else None for x in range(16)]
             rows.append(row)
     w, h = len(rows[0]), len(rows)
-    if w > 24:
-        rows = [[r[x * w // 24] for x in range(24)] for r in rows]
+    if w > width:
+        rows = [[r[x * w // width] for x in range(width)] for r in rows]
     if h > 21:
         rows = [rows[y * h // 21] for y in range(21)]
     return rows
 
 
-def encode(rows, own):
-    """C64 colours -> MC sprite values (0-3) per 2 pixels, and the error"""
+def encode(rows, own, mc1_only=None):
+    """C64 colours -> MC sprite values (0-3) per 2 pixels, and the error. mc1_only: the colours
+    that may become $d025 (None: all)"""
     pal = (0, MC1, own, MC2)
     out, err = [], 0
     for r in rows:
@@ -96,12 +101,26 @@ def encode(rows, own):
         for x in range(0, len(r), 2):
             a = r[x] if r[x] is not None else 0
             b = r[x + 1] if x + 1 < len(r) and r[x + 1] is not None else 0
-            k = min(range(4), key=lambda i: pclevel.dist(a, pal[i]) * pclevel.SAL[a] +
+            ks = range(4) if mc1_only is None or a in mc1_only or b in mc1_only else (0, 2, 3)
+            k = min(ks, key=lambda i: pclevel.dist(a, pal[i]) * pclevel.SAL[a] +
                     pclevel.dist(b, pal[i]) * pclevel.SAL[b])
             err += pclevel.dist(a, pal[k]) * pclevel.SAL[a] + pclevel.dist(b, pal[k]) * pclevel.SAL[b]
             line.append(k)
         out.append(line)
     return out, err
+
+
+def sprite_bytes(m, x0):
+    """the 63 bytes of a sprite: MC rows m, columns x0 .. x0+11"""
+    data = []
+    for y in range(21):
+        r = ((m[y] if y < len(m) else []) + [0] * 24)[x0:x0 + 12]
+        for b in range(3):
+            v = 0
+            for p in range(4):
+                v = v * 4 + r[b * 4 + p]
+            data.append(v)
+    return data
 
 
 def main():
@@ -130,17 +149,35 @@ def main():
         if not boss:
             first += len(frames)
         for m in mcs:
-            data = []
-            for y in range(21):
-                r = (m[y] if y < len(m) else []) + [0] * 12
-                r = r[:12]
-                for b in range(3):
-                    v = 0
-                    for p in range(4):
-                        v = v * 4 + r[b * 4 + p]
-                    data.append(v)
+            data = sprite_bytes(m, 0)
             (apart_asm[name] if boss else frames_asm).append("        .byte " + ", ".join("$%02x" % v for v in data) + ", 0")
         preview.append((name, pcs, mcs, own))
+    # the helicopter: two sprites side by side, its body as one frame plus the rows of the rotor
+    pcs = [frame_px(t, 48) for t in HELI]
+    red = (2, 10)                       # light red only where the pc has red (the lamps): it is
+    own = min(range(1, 16), key=lambda c: sum(encode(p, c, red)[1] for p in pcs))  # not grey
+    mcs = [encode(p, own, red)[0] for p in pcs]
+    xs = [x for m in mcs for r in m for x, v in enumerate(r) if v]
+    ys = [y for m in mcs for y, r in enumerate(m) if any(r)]
+    rot = [y for y in range(21) if mcs[0][y] != mcs[1][y]]
+    asm.append(".const EN_HELI_COL = %d" % own)
+    asm.append(".const EN_HELI_OX = %d" % (min(xs) * 2))
+    asm.append(".const EN_HELI_OY = %d" % min(ys))
+    asm.append(".const EN_HELI_W = %d" % ((max(xs) - min(xs) + 1) * 2))
+    asm.append(".const EN_HELI_H = %d" % (max(ys) - min(ys) + 1))
+    asm.append(".const EN_HELI_ROT = %d     // the rotor's first row, and its rows" % min(rot))
+    asm.append(".const EN_HELI_NROT = %d" % (max(rot) - min(rot) + 1))
+    for macro, x0 in (("HeliLeft", 0), ("HeliRight", 12)):
+        asm.append(".macro %s() {" % macro)
+        asm.append("        .byte " + ", ".join("$%02x" % v for v in sprite_bytes(mcs[0], x0)) + ", 0")
+        asm.append("}")
+    asm.append(".macro HeliRotor() {        // rotor 0 left, right; rotor 1 left, right")
+    for m in mcs:
+        for x0 in (0, 12):
+            b = sprite_bytes(m, x0)[3 * min(rot):3 * (max(rot) + 1)]
+            asm.append("        .byte " + ", ".join("$%02x" % v for v in b))
+    asm.append("}")
+    preview.append(("HELI", pcs, mcs, own))
     asm.append(".const EN_FRAMES = %d" % first)
     asm.append(".macro EnemyFrames() {")
     asm += frames_asm
@@ -157,8 +194,9 @@ def main():
     px = im.load()
     for ti, (name, pcs, mcs, own) in enumerate(preview):
         pal = (None, MC1, own, MC2)
+        cw = max(26, len(pcs[0][0]) + 2)
         for fi, (p, m) in enumerate(zip(pcs, mcs)):
-            x0, y0 = fi * 2 * 26 * S, ti * 23 * S
+            x0, y0 = fi * 2 * cw * S, ti * 23 * S
             for y, r in enumerate(p):
                 for x, c in enumerate(r):
                     if c is not None:
@@ -170,7 +208,7 @@ def main():
                     if k:
                         for dy in range(S):
                             for dx in range(2 * S):
-                                px[x0 + 26 * S + x * 2 * S + dx, y0 + y * S + dy] = pclevel.C64[pal[k]]
+                                px[x0 + cw * S + x * 2 * S + dx, y0 + y * S + dy] = pclevel.C64[pal[k]]
     out = os.path.join(ROOT, "build", "enemies_c64.png")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     im.save(out)

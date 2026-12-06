@@ -43,7 +43,8 @@ TB = {"COL": 0x000, "TL": 0x100, "TR": 0x200, "BL": 0x300, "BR": 0x400, "KIND": 
       "SHOT": 0x700, "AFTER": 0x800, "ROWIX": 0x900, "EN": 0x960, "LIFTX": 0xAC0, "LIFTY": 0xAD0,
       "FLAME": 0xAE0, "FANX": 0xB70, "FANY": 0xB78}
 TABSIZE = 0xB80
-MAXSLOT, MAXEN, MAXLIFT, NROWSLOTS = 31, 69, 16, 96
+MAXSLOT, MAXEN, MAXLIFT, NROWSLOTS = 31, 66, 16, 96
+MAXHELI = 3                     # helicopters, besides the MAXEN others (src/level.asm: their own places)
 MAXFAN = 8                      # fans: per fan its column (+128: it blows to the right) and row
 FROZEN = set()                  # levels whose moving tiles stand still (too many characters)
 
@@ -163,12 +164,13 @@ LOOSE = {0x3050: "football", 0x3051: "turkey", 0x3052: "soda", 0x3053: "floppy",
          0x3055: "flag", 0x3056: "radio", 0x3044: "keyR", 0x3045: "keyG", 0x3046: "keyB", 0x3047: "keyM"}
 # enemies: the E_ types of src/actors.asm; the others are not in the engine yet and are left out
 ENEMY = {0x3010: 1, 0x300D: 2, 0x3016: 3, 0x3017: 4, 0x3031: 5,
-         0x300B: 7, 0x3057: 8, 0x303B: 9, 0x303C: 10, 0x300E: 11, 0x3043: 12, 0x300C: 13}
+         0x300B: 7, 0x3057: 8, 0x303B: 9, 0x303C: 10, 0x300E: 11, 0x3043: 12, 0x300C: 13, 0x3022: 14}
 # two rows high: the sprite starts a row up (the jumping robot, three rows: its feet at the bottom
 # of its pc cell, actors.asm eSY)
-ENEMY_DY = {7: -1, 9: -1, 10: -1, 11: -1, 12: -1, 13: -1}
+ENEMY_DY = {7: -1, 9: -1, 10: -1, 11: -1, 12: -1, 13: -1, 14: -1}
 PROTON = 12                     # Dr. Proton: his frames take the last two map row slots (BOSSSPR)
 JUMPER = 13                     # the jumping robot: its frames take the three slots before (JUMPSPR)
+HELI = 14                       # the helicopter: its sprites are in the program
 LEFT_OUT = {0x3001: "lift",
             0x3019: "instortende brug (vaste planken)", 0x302A: "ACME-bord (staat stil)",
             0x3025: "bruine punten (onschadelijk)"}
@@ -603,15 +605,22 @@ class Level:
         T = [self.tiles[k] for k in self.order]
         nt = len(T)
         en = sorted(self.enemies, key=lambda e: e[1])  # by x: the engine looks at a window of them
-        if len(en) > MAXEN:                             # too many: keep an even spread, but
+        heli = [e for e in en if e[0] == HELI]
+        if len(heli) > MAXHELI:
+            problems_heli = "%d helikopters, hoogstens %d" % (len(heli), MAXHELI)
+            en = [e for e in en if e[0] != HELI or e in heli[:MAXHELI]]
+        else:
+            problems_heli = None
+        if len(en) - len(heli[:MAXHELI]) > MAXEN:       # too many: keep an even spread, but
             must = [i for i, e in enumerate(en) if e[0] in (PROTON, JUMPER)]    # all the big ones
-            rest = [i for i in range(len(en)) if i not in must]
+            rest = [i for i, e in enumerate(en) if i not in must and e[0] != HELI]
             k = MAXEN - len(must)
             keep = set(must) | {rest[round(j * len(rest) / k)] for j in range(k)}
+            keep |= {i for i, e in enumerate(en) if e[0] == HELI}
             self.left_out["vijanden boven de %d (gelijk verdeeld weggelaten)" % MAXEN] += len(en) - len(keep)
             en = [e for i, e in enumerate(en) if i in keep]
         rows = {y for y in range(H) for x in range(W) if self.tiles[self.cells[y][x]]["fx"] == FX["bridge"]}
-        problems = []
+        problems = [problems_heli] if problems_heli else []
         if len(rows) > 1:
             problems.append("meer dan één brugrij")
         if len(stored) + 1 > NROWSLOTS:
@@ -636,9 +645,10 @@ class Level:
         tab[TB["AFTER"]:TB["AFTER"] + nt] = bytes(self.num[t["after"]] if t["after"] else 0 for t in T)
         tab[TB["ROWIX"]:TB["ROWIX"] + H] = bytes(index)
         e = [len(en)]
-        for t, x, y, v in en[:MAXEN]:
+        for t, x, y, v in en:
             px, py = x * 16, (y + ENEMY_DY.get(t, 0)) * 16      # the cell of its sprite's top
             e += [t, px & 255, px >> 8, py & 255, py >> 8]
+        assert len(e) <= TB["LIFTX"] - TB["EN"], "TB EN: the enemies run into LIFTX"
         tab[TB["EN"]:TB["EN"] + len(e)] = bytes(e)
         for i, (x, y) in enumerate(self.lifts[:MAXLIFT]):
             tab[TB["LIFTX"] + i] = x
@@ -661,7 +671,7 @@ class Level:
         sx, sy = self.spawn or (2, 2)
         spx, spy = sx * 16 + 11, (sy + 1) * 16 - 20     # Duke (10 x 20) on the start cell, middle at col*16+16
         head = bytearray(HEADSIZE)
-        head[0:10] = bytes([nt & 255, len(stored), self.slot0 & 255, len(self.slots), min(len(en), MAXEN),
+        head[0:10] = bytes([nt & 255, len(stored), self.slot0 & 255, len(self.slots), len(en),
                             self.num.get(("map", 0x1AE0), 0), self.num.get(("lift",), 0),
                             min(len(self.lifts), MAXLIFT), min(len(self.flames), MAXLIFT),
                             min(rows) if rows else 255])
@@ -873,7 +883,7 @@ def write_fx():
     for k, v in TB.items():
         o.append(".const TB_%-6s = $%04x" % (k, v))
     o.append(".const MAXSLOT   = %d       // moving characters" % MAXSLOT)
-    o.append(".const MAXEN     = %d       // enemies from the map" % MAXEN)
+    o.append(".const MAXEN     = %d       // enemies from the map, besides the helicopters" % MAXEN)
     o.append(".const MAXLIFT   = %d       // lifts, and flamethrowers" % MAXLIFT)
     o.append(".const MAXFAN    = %d        // fans" % MAXFAN)
     o.append(".const NROWSLOTS = %d       // places for map rows (duke.asm rowSlots)" % NROWSLOTS)

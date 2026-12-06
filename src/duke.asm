@@ -1252,8 +1252,12 @@ bufHi:  .byte >SCR0, >SCR1
 rowLo:  .fill NROWS, <(i*40)
 rowHi:  .fill NROWS, >(i*40)
 
-// a buffer (here, where there is room left)
-eSl:    .fill NE, 0             // actors.asm: frames an enemy far away is not looked at
+// two buffers in page 2, which the game does not use otherwise (the BASIC
+// input buffer, and the bytes after the KERNAL's): set at each level start
+.label eSl      = $0200         // actors.asm: frames an enemy far away is not looked at (jumpCam)
+.label eK       = $02a7         // eAnim 5: the frame (the jumping robot); the helicopter (actorsInit)
+.errorif eSl + NE > $0259, "eSl runs into the KERNAL's file tables at $0259"
+.errorif eK + NE > $0300, "eK runs into the vectors at $0300"
 
 .errorif * > CHARSET, "the code runs into the charset: $" + toHexString(*)
 .errorif LVANIM + MAXSLOT*32 > $0800, "LVANIM runs into the program"
@@ -1264,13 +1268,16 @@ eSl:    .fill NE, 0             // actors.asm: frames an enemy far away is not l
         Sprites()
 *=SPRITES+$400 "Enemy sprites"
         EnemySprites()
+heliL:  HeliLeft()              // the helicopter's left half (actors.asm heliLook)
 .errorif * > JEANS, "the enemy sprites run into the jeans: $" + toHexString(*)
 *=JEANS "Duke jeans"
         Jeans()
 .errorif * > $5f00, "the jeans run into the bullet at $5f00"
 *=$5f00 "Bullet and explosion"
         ShotSprites()
+heliR:  HeliRight()             // and its right half
 .errorif * > $6000, "the bullet and explosion run into $6000"
+.errorif (heliL & 63) != 0 || (heliR & 63) != 0, "the helicopter's halves: whole sprites"
 
 *=$8000 "More code and data"
 #import "levels.asm"
@@ -1279,6 +1286,7 @@ eSl:    .fill NE, 0             // actors.asm: frames an enemy far away is not l
 #import "screens.asm"
 #import "sound.asm"
 #import "colour.asm"
+#import "heli.asm"
 jumpSpr: JumpFrames()           // the jumping robot's frames (actors.asm jumpInit)
 .errorif * > $d000, "code and data run into the I/O area: $" + toHexString(*)
 .errorif LVTAB + TABSIZE > HIROWS, "LVTAB runs into the map rows at HIROWS"

@@ -561,104 +561,104 @@ clrScr: ldx #0
         rts
 
 story1:
-        .byte 2, 0, 15
-        .text "                THE STORY               "
+        .byte 2, 16, 15
+        .text "THE STORY"
         .byte 0, 3, 0, 15
         .text "THE YEAR IS 1997.  DOCTOR PROTON AND HIS"
-        .byte 0, 4, 0, 15
-        .text " ARMY OF TECHBOTS HAVE TAKEN CONTROL OF "
+        .byte 0, 4, 1, 15
+        .text "ARMY OF TECHBOTS HAVE TAKEN CONTROL OF"
         .byte 0, 5, 0, 15
         .text "EARTH'S LARGEST CITY.   ONCE A RESPECTED"
-        .byte 0, 6, 0, 15
-        .text "   GENIUS AND SCIENTIST, DR. PROTON"
+        .byte 0, 6, 3, 15
+        .text "GENIUS AND SCIENTIST, DR. PROTON"
         .byte 0, 7, 0, 15
         .text "(HE CHANGED HIS NAME FROM BLUNDERWITZ"
         .byte 0, 8, 0, 15
         .text "EARLY IN HIS CAREER) DECIDED HE COULD"
-        .byte 0, 9, 0, 15
-        .text "   RULE EARTH WITH A NEW WORLD ORDER."
+        .byte 0, 9, 3, 15
+        .text "RULE EARTH WITH A NEW WORLD ORDER."
         .byte 0, 10, 0, 15
         .text "AFTER A TERRIBLE RADIATION ACCIDENT THAT"
         .byte 0, 11, 0, 15
         .text "ALTERED HIS BRAIN,  DR. PROTON TOOK TO"
-        .byte 0, 12, 0, 15
-        .text "  THE UNDERWORLD AND DEVELOPED AN ARMY"
-        .byte 0, 13, 0, 15
-        .text " OF ADVANCED ROBOTS -- CALLED TECHBOTS."
+        .byte 0, 12, 2, 15
+        .text "THE UNDERWORLD AND DEVELOPED AN ARMY"
+        .byte 0, 13, 1, 15
+        .text "OF ADVANCED ROBOTS -- CALLED TECHBOTS."
         .byte 0, 14, 0, 15
         .text "THE TECHBOTS ARE EXTREMELY DANGEROUS,"
-        .byte 0, 15, 0, 15
-        .text " AND GUARD DR. PROTON'S SECRET HIDEOUT."
-        .byte 0, 16, 0, 15
-        .text "   EVERY ATTEMPT BY THE MILITARY TO"
-        .byte 0, 17, 0, 15
-        .text " OVERCOME DR. PROTON ENDED IN DISASTER."
-        .byte 0, 18, 0, 15
-        .text "   IT SEEMS DR. PROTON'S PLAN TO RULE"
-        .byte 0, 19, 0, 15
-        .text "        EARTH IS WELL UNDERWAY..."
-        .byte 0, 21, 0, 15
-        .text "             PRESS ANY KEY.             "
+        .byte 0, 15, 1, 15
+        .text "AND GUARD DR. PROTON'S SECRET HIDEOUT."
+        .byte 0, 16, 3, 15
+        .text "EVERY ATTEMPT BY THE MILITARY TO"
+        .byte 0, 17, 1, 15
+        .text "OVERCOME DR. PROTON ENDED IN DISASTER."
+        .byte 0, 18, 3, 15
+        .text "IT SEEMS DR. PROTON'S PLAN TO RULE"
+        .byte 0, 19, 8, 15
+        .text "EARTH IS WELL UNDERWAY..."
+        .byte 0, 21, 13, 15
+        .text "PRESS ANY KEY."
         .byte 0, $ff
 story2:
-        .byte 2, 0, 15
-        .text "                THE STORY               "
-        .byte 0, 3, 0, 15
-        .text "   SELF-PROCLAIMED HERO DUKE NUKUM IS   "
-        .byte 0, 4, 0, 15
-        .text "   EARTH'S FINAL CHANCE. HIRED BY THE   "
-        .byte 0, 5, 0, 15
-        .text "    CIA, DUKE HAS ORDERS TO STOP DR.    "
-        .byte 0, 6, 0, 15
-        .text "    PROTON AND RID THE WORLD OF THIS    "
-        .byte 0, 7, 0, 15
-        .text "  LATEST MADMAN.  ARMED ONLY WITH HIS   "
-        .byte 0, 8, 0, 15
-        .text "  PISTOL AND HIS CAN-DO ATTITUDE, DUKE  "
-        .byte 0, 9, 0, 15
-        .text "  IS THE ONE PERSON WHO MIGHT STAND A   "
-        .byte 0, 10, 0, 15
-        .text "            CHANCE OF SUCCESS.          "
-        .byte 0, 12, 0, 15
-        .text "            PRESS ANY KEY.              "
+        .byte 2, 16, 15
+        .text "THE STORY"
+        .byte 0, 3, 3, 15
+        .text "SELF-PROCLAIMED HERO DUKE NUKUM IS"
+        .byte 0, 4, 3, 15
+        .text "EARTH'S FINAL CHANCE. HIRED BY THE"
+        .byte 0, 5, 4, 15
+        .text "CIA, DUKE HAS ORDERS TO STOP DR."
+        .byte 0, 6, 4, 15
+        .text "PROTON AND RID THE WORLD OF THIS"
+        .byte 0, 7, 2, 15
+        .text "LATEST MADMAN.  ARMED ONLY WITH HIS"
+        .byte 0, 8, 2, 15
+        .text "PISTOL AND HIS CAN-DO ATTITUDE, DUKE"
+        .byte 0, 9, 2, 15
+        .text "IS THE ONE PERSON WHO MIGHT STAND A"
+        .byte 0, 10, 12, 15
+        .text "CHANCE OF SUCCESS."
+        .byte 0, 12, 12, 15
+        .text "PRESS ANY KEY."
         .byte 0, $ff
 controls:
-        .byte 2, 0, 15
-        .text "           KEYBOARD CONTROLS            "
-        .byte 0, 4, 0, 15
-        .text " THE FOLLOWING KEYS CONTROL DUKE:       "
-        .byte 0, 5, 0, 15
-        .text "   LEFT ARROW  - MOVE LEFT              "
-        .byte 0, 6, 0, 15
-        .text "   RIGHT ARROW - MOVE RIGHT             "
-        .byte 0, 7, 0, 15
-        .text "   CTRL        - JUMP UPWARD            "
-        .byte 0, 8, 0, 15
-        .text "   ALT         - FIRE NUCLEAR PISTOL    "
-        .byte 0, 10, 0, 15
-        .text " THE UP ARROW IS THE ACTION KEY, WHICH  "
-        .byte 0, 11, 0, 15
-        .text " WILL ENABLE DUKE TO:                   "
-        .byte 0, 12, 0, 15
-        .text "   1) ACTIVATE ELEVATORS, TELEPORTERS,  "
-        .byte 0, 13, 0, 15
-        .text "      AND TIME MACHINES.                "
-        .byte 0, 14, 0, 15
-        .text "   2) READ NOTES OR MONITORS.           "
-        .byte 0, 15, 0, 15
-        .text "   3) OPEN DOORS.                       "
-        .byte 0, 16, 0, 15
-        .text "   4) INSERT ACCESS CARDS, KEYS, AND    "
-        .byte 0, 17, 0, 15
-        .text "      OTHER USEFUL OBJECTS.             "
-        .byte 0, 19, 0, 15
-        .text " NOTE: WHEN DUKE HAS THE GRAPPLING      "
-        .byte 0, 20, 0, 15
-        .text " HOOKS THE UP ARROW WILL SWING HIM      "
-        .byte 0, 21, 0, 15
-        .text " ABOVE A LEDGE IF THERE IS ROOM.        "
-        .byte 0, 23, 0, 15
-        .text "            PRESS ANY KEY.              "
+        .byte 2, 11, 15
+        .text "KEYBOARD CONTROLS"
+        .byte 0, 4, 1, 15
+        .text "THE FOLLOWING KEYS CONTROL DUKE:"
+        .byte 0, 5, 3, 15
+        .text "LEFT ARROW  - MOVE LEFT"
+        .byte 0, 6, 3, 15
+        .text "RIGHT ARROW - MOVE RIGHT"
+        .byte 0, 7, 3, 15
+        .text "CTRL        - JUMP UPWARD"
+        .byte 0, 8, 3, 15
+        .text "ALT         - FIRE NUCLEAR PISTOL"
+        .byte 0, 10, 1, 15
+        .text "THE UP ARROW IS THE ACTION KEY, WHICH"
+        .byte 0, 11, 1, 15
+        .text "WILL ENABLE DUKE TO:"
+        .byte 0, 12, 3, 15
+        .text "1) ACTIVATE ELEVATORS, TELEPORTERS,"
+        .byte 0, 13, 6, 15
+        .text "AND TIME MACHINES."
+        .byte 0, 14, 3, 15
+        .text "2) READ NOTES OR MONITORS."
+        .byte 0, 15, 3, 15
+        .text "3) OPEN DOORS."
+        .byte 0, 16, 3, 15
+        .text "4) INSERT ACCESS CARDS, KEYS, AND"
+        .byte 0, 17, 6, 15
+        .text "OTHER USEFUL OBJECTS."
+        .byte 0, 19, 1, 15
+        .text "NOTE: WHEN DUKE HAS THE GRAPPLING"
+        .byte 0, 20, 1, 15
+        .text "HOOKS THE UP ARROW WILL SWING HIM"
+        .byte 0, 21, 1, 15
+        .text "ABOVE A LEDGE IF THERE IS ROOM."
+        .byte 0, 23, 12, 15
+        .text "PRESS ANY KEY."
         .byte 0, 24, 1, 12              // not on the pc: the C64 controls
         .text "C64: JOYSTICK 2 OR CURSORS, SPACE FIRES"
         .byte 0, $ff
@@ -1084,93 +1084,93 @@ orderPages: {
         rts
 }
 order1:
-        .byte 1, 0, 7
-        .text "          ORDERING INFORMATION"
-        .byte 0, 3, 0, 15
-        .text "      DUKE NUKUM CONSISTS OF THREE"
-        .byte 0, 4, 0, 15
-        .text "    UNIQUE AND CHALLENGING EPISODES!"
-        .byte 0, 5, 0, 15
-        .text " EPISODE ONE:    SHRAPNEL CITY"
-        .byte 0, 6, 0, 15
-        .text " EPISODE TWO:    MISSION: MOONBASE"
-        .byte 0, 7, 0, 15
-        .text " EPISODE THREE:  TRAPPED IN THE FUTURE!"
-        .byte 0, 8, 0, 15
-        .text "  YOU CAN ORDER EACH EPISODE FOR $15."
-        .byte 0, 9, 0, 15
-        .text "  OR FOR ONLY $30, YOU'LL RECEIVE ALL"
-        .byte 0, 10, 0, 15
-        .text "     THREE EPISODES, AND ALSO GET:"
-        .byte 0, 11, 0, 15
-        .text " 1) THE "
+        .byte 1, 10, 7
+        .text "ORDERING INFORMATION"
+        .byte 0, 3, 6, 15
+        .text "DUKE NUKUM CONSISTS OF THREE"
+        .byte 0, 4, 4, 15
+        .text "UNIQUE AND CHALLENGING EPISODES!"
+        .byte 0, 5, 1, 15
+        .text "EPISODE ONE:    SHRAPNEL CITY"
+        .byte 0, 6, 1, 15
+        .text "EPISODE TWO:    MISSION: MOONBASE"
+        .byte 0, 7, 1, 15
+        .text "EPISODE THREE:  TRAPPED IN THE FUTURE!"
+        .byte 0, 8, 2, 15
+        .text "YOU CAN ORDER EACH EPISODE FOR $15."
+        .byte 0, 9, 2, 15
+        .text "OR FOR ONLY $30, YOU'LL RECEIVE ALL"
+        .byte 0, 10, 5, 15
+        .text "THREE EPISODES, AND ALSO GET:"
+        .byte 0, 11, 1, 15
+        .text "1) THE "
         .byte $22
         .text "SECRET HINTS AND TIPS"
         .byte $22
         .text " SHEET!"
-        .byte 0, 12, 0, 15
-        .text " 2) A "
+        .byte 0, 12, 1, 15
+        .text "2) A "
         .byte $22
         .text "CHEAT MODE"
         .byte $22
         .text " PASSWORD THAT WILL"
-        .byte 0, 13, 0, 15
-        .text "    GIVE YOU FULL FIREPOWER AND ALL THE"
-        .byte 0, 14, 0, 15
-        .text "    KEYS TO EACH LEVEL!"
-        .byte 0, 15, 0, 15
-        .text " 3) SEVERAL HOT NEW BONUS GAMES!"
-        .byte 0, 16, 0, 15
-        .text "   EACH EPISODE IS SET IN AN ENTIRELY"
-        .byte 0, 17, 0, 15
-        .text " NEW LOCATION, WITH EXCITING CHALLENGES"
-        .byte 0, 18, 0, 15
-        .text " AND OF COURSE, MORE ADVENTURE THAN ANY"
-        .byte 0, 19, 0, 15
-        .text "       HUMAN CAN POSSIBLY HANDLE!"
-        .byte 0, 21, 0, 12
-        .text "  PRESS ANY KEY FOR MORE INFORMATION..."
+        .byte 0, 13, 4, 15
+        .text "GIVE YOU FULL FIREPOWER AND ALL THE"
+        .byte 0, 14, 4, 15
+        .text "KEYS TO EACH LEVEL!"
+        .byte 0, 15, 1, 15
+        .text "3) SEVERAL HOT NEW BONUS GAMES!"
+        .byte 0, 16, 3, 15
+        .text "EACH EPISODE IS SET IN AN ENTIRELY"
+        .byte 0, 17, 1, 15
+        .text "NEW LOCATION, WITH EXCITING CHALLENGES"
+        .byte 0, 18, 1, 15
+        .text "AND OF COURSE, MORE ADVENTURE THAN ANY"
+        .byte 0, 19, 7, 15
+        .text "HUMAN CAN POSSIBLY HANDLE!"
+        .byte 0, 21, 2, 12
+        .text "PRESS ANY KEY FOR MORE INFORMATION..."
         .byte 0, $ff
 order2:
-        .byte 1, 0, 7
-        .text "          ORDERING INFORMATION"
-        .byte 0, 3, 0, 15
-        .text "  ORDER NOW BY SENDING A CHECK OR MONEY"
-        .byte 0, 4, 0, 15
-        .text "   ORDER FOR $30 (ADD $3 SHIPPING) TO:"
-        .byte 0, 5, 0, 15
-        .text "            APOGEE SOFTWARE"
-        .byte 0, 6, 0, 15
-        .text "            P.O. BOX 476389"
-        .byte 0, 7, 0, 15
-        .text "         GARLAND, TX  75047  (USA)"
-        .byte 0, 8, 0, 15
-        .text "  ORDER NOW TOLL FREE:  1-800-852-5659"
-        .byte 0, 9, 0, 15
-        .text "    (VISA AND MASTERCARD ACCEPTED!)"
-        .byte 0, 10, 0, 15
-        .text "   SPECIFY DISK SIZE:  5.25"
+        .byte 1, 10, 7
+        .text "ORDERING INFORMATION"
+        .byte 0, 3, 2, 15
+        .text "ORDER NOW BY SENDING A CHECK OR MONEY"
+        .byte 0, 4, 3, 15
+        .text "ORDER FOR $30 (ADD $3 SHIPPING) TO:"
+        .byte 0, 5, 12, 15
+        .text "APOGEE SOFTWARE"
+        .byte 0, 6, 12, 15
+        .text "P.O. BOX 476389"
+        .byte 0, 7, 9, 15
+        .text "GARLAND, TX  75047  (USA)"
+        .byte 0, 8, 2, 15
+        .text "ORDER NOW TOLL FREE:  1-800-852-5659"
+        .byte 0, 9, 4, 15
+        .text "(VISA AND MASTERCARD ACCEPTED!)"
+        .byte 0, 10, 3, 15
+        .text "SPECIFY DISK SIZE:  5.25"
         .byte $22
         .text " OR 3.5"
         .byte $22
-        .byte 0, 11, 0, 15
-        .text "  FOREIGN ORDERS: PLEASE READ THE FILE"
-        .byte 0, 12, 0, 15
-        .text "    FOREIGN.DOC TO PLACE YOUR ORDER."
-        .byte 0, 13, 0, 15
-        .text " ORDER TODAY AND CONTINUE YOUR EXCITING"
-        .byte 0, 14, 0, 15
-        .text " ADVENTURES AS DUKE NUKUM.  ONCE AGAIN,"
-        .byte 0, 15, 0, 15
-        .text "  FOR $33 (INCLUDING SHIPPING) YOU'LL"
-        .byte 0, 16, 0, 15
-        .text "  GET ALL THREE UPDATED EPISODES, THE"
-        .byte 0, 17, 0, 15
-        .text "     CHEAT MODE, AND THE HINTS AND"
-        .byte 0, 18, 0, 15
-        .text "       TRICKS SHEET.  THANK YOU!"
-        .byte 0, 20, 0, 15
-        .text "             PRESS ANY KEY.             "
+        .byte 0, 11, 2, 15
+        .text "FOREIGN ORDERS: PLEASE READ THE FILE"
+        .byte 0, 12, 4, 15
+        .text "FOREIGN.DOC TO PLACE YOUR ORDER."
+        .byte 0, 13, 1, 15
+        .text "ORDER TODAY AND CONTINUE YOUR EXCITING"
+        .byte 0, 14, 1, 15
+        .text "ADVENTURES AS DUKE NUKUM.  ONCE AGAIN,"
+        .byte 0, 15, 2, 15
+        .text "FOR $33 (INCLUDING SHIPPING) YOU'LL"
+        .byte 0, 16, 2, 15
+        .text "GET ALL THREE UPDATED EPISODES, THE"
+        .byte 0, 17, 5, 15
+        .text "CHEAT MODE, AND THE HINTS AND"
+        .byte 0, 18, 7, 15
+        .text "TRICKS SHEET.  THANK YOU!"
+        .byte 0, 20, 13, 15
+        .text "PRESS ANY KEY."
         .byte 0, $ff
 
 // the hall of fame; without disk saving a list of one

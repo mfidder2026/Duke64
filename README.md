@@ -17,7 +17,7 @@ progress of the port is in [DUKE.md](DUKE.md).
 | Duke | the PC sprites (`MAN0`-`MAN3`), converted by `tools/duke_c64.py`: colours and shape as close as a multicolor sprite allows |
 | Scroll engine, physics, HUD, sound | working, at 50 frames per second; the jump is the PC's (its arc table and fall, 4 C64 frames per PC frame), so it goes as high and as far as on the PC |
 | Level 1 (`WORLDAL1.DN1`, 128 x 90 tiles) | playable: the PC map and tiles (`tools/pclevel.py`), boxes and items, the red key, lock and doors, cameras, spikes, the exit |
-| Enemies | small and wheeled robots (with shots), wall crawlers, bouncing and spiky bombs, floating robots, rabbits, fire monsters, flame wheels, jumping robots (2 x 3 tiles: a sprite twice as high), and Dr. Proton on his hover craft (charges, fires, swoops, flees with his last point), from the PC graphics (`tools/enemies_c64.py`); not yet: helicopter, snake |
+| Enemies | small and wheeled robots (with shots), wall crawlers, bouncing and spiky bombs, floating robots, rabbits, fire monsters, flame wheels, jumping robots (2 x 3 tiles: a sprite twice as high), helicopters (4 x 2 tiles: two sprites side by side; they chase Duke, dive at him when damaged, fall and blow up), and Dr. Proton on his hover craft (charges, fires, swoops, flees with his last point), from the PC graphics (`tools/enemies_c64.py`); not yet: snake |
 | Machinery | collapsing bridge, lifts, flamethrowers, dynamite boxes, rockets, keys/locks/doors in four colours, access card and force fields, teleporters, conveyor belts, fans (they turn and blow Duke away until shot), jump boots, the robohand with its slot and the red girder, grappling hooks (`src/props.asm`, `src/actors.asm`, `src/player.asm`) |
 | Episode 1 | all 12 PC maps load from the disk, in the PC's order with the hallway and the texts between them; levels 1-10 (as the HUD numbers them) can be finished (`tools/levelcheck.py`). Level 10 has no exit: as on the PC, Dr. Proton's escape ends the episode (100000 points, then the ending), so level 11 is never reached in play (it can be finished too, with `:START_LEVEL=20`) |
 | Music | the engine's own (the PC has only sound effects) |
@@ -129,9 +129,10 @@ the recipes for the lock, exit, bridge, lift, dynamite, profile and halt tests.
 
 | Range | What |
 |-------|------|
+| `$0200-$02ff` | two enemy tables (`eSl`, `eK`), in the bytes the KERNAL leaves alone |
 | `$0400-$07ff` | the level's moving characters (`LVANIM`) |
 | `$080d-$3fff` | code |
-| `$4000-$5fff` | VIC bank 1: the level's charset (from its file), two screens, Duke (16 frames + 16 jeans), enemies, at `$5f00` the bullet and explosion |
+| `$4000-$5fff` | VIC bank 1: the level's charset (from its file), two screens, Duke (16 frames + 16 jeans), enemies (the helicopter's halves at `$5ac0` and `$5fc0`), at `$5f00` the bullet and explosion |
 | `$6000-$7fff` | VIC bank 1, built while running: the level file loads here; then map rows, HUD font and sprites, text font (map rows while playing). The title picture's bitmap is unpacked here too, so `levelLoad` and `fontInit` rebuild it. |
 | `$8000-$cfff` | more code, the level order and texts, text screens, music |
 | `$d000-$dfff` | RAM under the I/O: the level's packed map, read with `$01 = $34` |
@@ -157,7 +158,9 @@ Duke's sprites are hidden below the playfield, so they never reach into the HUD.
 `calcRegs` copies the sprite positions for the next frame with interrupts on, so the HUD IRQ is
 never delayed; only when the frame IRQ is near does it copy them with interrupts off. Enemies
 more than 64 pixels outside the view sleep for 4 to 7 frames (each its own count) instead of
-moving every frame.
+moving every frame. The engine looks at the enemies in a window around the camera, sorted by x;
+helicopters chase Duke out of that order, so they get their own places in the list (`levelLoad`),
+which are looked at every frame, like the enemies' shots.
 
 **Input.** The KERNAL is off. Keys come from a scan of the keyboard matrix (columns driven on
 port B, rows read on port A), set up once by `ciaKeys`. Port A also carries joystick 2, so every
@@ -167,7 +170,7 @@ for the key to be released before they take the next press.
 **Sprites.** Slot 0 is Duke's body (multicolor: yellow hair, light red skin, light grey gun),
 slot 7 his jeans (hires, blue), each with its own x per frame; both are made from the PC's
 `MAN*.DN1` by `tools/duke_c64.py` (`src/gen/duke.asm`). Slots 1-2 are his bullets, 3-6 the
-enemies (they take turns when there are more); explosions borrow slot 7. Under the playfield an IRQ
+enemies (they take turns when there are more; a helicopter takes two); explosions borrow slot 7. Under the playfield an IRQ
 reuses all 8 sprites for the HUD: 2 lines of 24 characters.
 
 **PAL and NTSC.** At the start `ntscCheck` looks for raster line 264, which only PAL has. An NTSC
@@ -188,6 +191,7 @@ level 1: a quiet scene runs 50.9 game frames a second on both; walking and shoot
 | `src/duke.asm` | start, memory map, game loop, IRQs, the scroll engine |
 | `src/player.asm` | Duke: keyboard and joystick, physics, camera |
 | `src/actors.asm` | bullets, enemies, pickups, locks and doors, damage, HUD |
+| `src/heli.asm` | the helicopter (in the block from `$8000`) |
 | `src/levels.asm` | the level order, names, texts, map-row slots (`src/gen/fx.asm` is made by `tools/pclevel.py`) |
 | `src/level.asm` | unpacking a level (LZ), the map rows, changing tiles, moving characters |
 | `src/props.asm` | the collapsing bridge, lifts, flamethrowers, dynamite |

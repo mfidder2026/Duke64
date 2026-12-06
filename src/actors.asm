@@ -31,6 +31,8 @@
 .const E_PROTON = 12            // Dr. Proton (0x3043), level 11: charges, fires, swoops, flees
 .const E_JUMP   = 13            // jumping robot (0x300c): stands, fires, hops; two rows high on the
                                 // pc and three in the air: its sprite is twice as high
+.const E_HELI   = 14            // helicopter (0x3022): flies to Duke; 4 x 2 tiles: two sprites
+.const MAXHELI  = 3             // helicopters: their places in the list are always looked at
 .const MAXHP    = 8
 .const LIVES    = 3
 
@@ -250,6 +252,7 @@ ei:     lda eYL,x
         lda #0
         sta eD,x
         sta eF,x
+        sta eK,x
         txa
         asl
         asl
@@ -563,10 +566,12 @@ hitIt:
         sta eHP,y
         beq dead
         bcs alive
-dead:   lda eT,y                // Dr. Proton does not lose his last point:
-        cmp #E_PROTON           // with it he flees (protonMove)
+dead:   lda eT,y                // Dr. Proton and the helicopter do not lose the last
+        cmp #E_PROTON           // point: with it he flees (protonMove), it falls (heliMove)
+        beq keep
+        cmp #E_HELI
         bne !+
-        lda #1
+keep:   lda #1
         sta eHP,y
         bne alive
 !:      jsr killEnemy
@@ -686,7 +691,7 @@ enemies: {
         lda #0
         sta candN
         jsr enWindow
-        ldx #NE-1               // the shots, then the window enHi-1 .. enLo
+        ldx #NE-1               // the shots, the helicopters, then the window enHi-1 .. enLo
 el:     stx eI
         lda eT,x
         bne !+
@@ -784,9 +789,9 @@ sh:     ldx eI
         sta cand,y
         inc candN
 en:     ldx eI
-        cpx #NE-3
+        cpx #NE-3-MAXHELI
         bcc wn                  // in the window: the next one down
-        beq ws                  // the last shot: on to the window
+        beq ws                  // the last helicopter's place: on to the window
         dex
         jmp el
 ws:     ldx enHi
@@ -812,7 +817,15 @@ assign: lda #3
         sta kc
 loop:   ldy k
         ldx cand,y
-        jsr enemyLook           // the position first: frame and colour only
+        lda eT,x
+        cmp #E_HELI
+        bne one
+        jsr heliLook            // two sprites, from slot on
+        lda slot
+        cmp #7
+        beq hide
+        bne skip
+one:    jsr enemyLook           // the position first: frame and colour only
         ldx slot                // for one on the screen
         jsr placePos
         bcs skip
@@ -1590,6 +1603,7 @@ jumpInit: {
         rts
 }
 .errorif EN_JUMPFRAMES != 6, "jumpInit copies 6 frames"     // (jumpSpr: duke.asm)
+
 
 // ---------------------------------------------------------------------
 // Dr. Proton (pc 0x3043, re-Duke behaviour.js) on his hover craft; a pc
@@ -2458,50 +2472,58 @@ hudDstH: .fill 48, >(HUDSPR + floor(mod(i,24)/3)*64 + mod(mod(i,24),3) + (i<24 ?
 // per enemy type: 0 none, 1 robot, 2 wheeled robot, 3 crawler (wall left),
 // 4 crawler (wall right), 5 bouncing bomb, 6 shot, 7 floating robot,
 // 8 spiky bomb, 9 rabbit, 10 fire monster, 11 flame wheel, 12 Dr. Proton
-// (his points: 100000 when he is gone, gameFlow), 13 jumping robot. The hitbox in
+// (his points: 100000 when he is gone, gameFlow), 13 jumping robot,
+// 14 helicopter (heliLook: its own sprites; points when it lands). The hitbox in
 // the sprite (src/gen/enemies.asm), colour, first frame, how the frames
 // go (enemyLook), hits, points (re-Duke), speed, how it moves.
 eW:     .byte 0, EN_ROBOT_W, EN_WHEEL_W, EN_CRAWLL_W, EN_CRAWLR_W, EN_BOMB_W, EN_SHOT_W
         .byte EN_FLOAT_W, EN_BOMB_W, EN_RABBIT_W, EN_FIRE_W, EN_FWHEEL_W, EN_PROTON_W, EN_JUMP_W
+        .byte EN_HELI_W
 eH:     .byte 0, EN_ROBOT_H, EN_WHEEL_H, EN_CRAWLL_H, EN_CRAWLR_H, EN_BOMB_H, EN_SHOT_H
         .byte EN_FLOAT_H, EN_BOMB_H, EN_RABBIT_H, EN_FIRE_H, EN_FWHEEL_H, EN_PROTON_H, EN_JUMP_H
+        .byte EN_HELI_H
 eOX:    .byte 0, EN_ROBOT_OX, EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, EN_SHOT_OX
         .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, EN_FWHEEL_OX, EN_PROTON_OX, EN_JUMP_OX
+        .byte EN_HELI_OX
 eOY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, EN_SHOT_OY
         .byte EN_FLOAT_OY, EN_BOMB_OY, EN_RABBIT_OY, EN_FIRE_OY, EN_FWHEEL_OY, EN_PROTON_OY, EN_JUMP_OY
+        .byte EN_HELI_OY
 eCol:   .byte 0, EN_ROBOT_COL, EN_WHEEL_COL, EN_CRAWLL_COL, EN_CRAWLR_COL, EN_BOMB_COL, EN_SHOT_COL
         .byte EN_FLOAT_COL, EN_BOMB_COL, EN_RABBIT_COL, EN_FIRE_COL, EN_FWHEEL_COL, EN_PROTON_COL
-        .byte EN_JUMP_COL
+        .byte EN_JUMP_COL, EN_HELI_COL
 eFrm:   .byte 0, SPRPTR+F_EN+EN_F_ROBOT, SPRPTR+F_EN+EN_F_WHEEL, SPRPTR+F_EN+EN_F_CRAWLL
         .byte SPRPTR+F_EN+EN_F_CRAWLR, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_SHOT
         .byte SPRPTR+F_EN+EN_F_FLOAT, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_RABBIT
-        .byte SPRPTR+F_EN+EN_F_FIRE, SPRPTR+F_EN+EN_F_FWHEEL, BOSSPTR, JUMPPTR
+        .byte SPRPTR+F_EN+EN_F_FIRE, SPRPTR+F_EN+EN_F_FWHEEL, BOSSPTR, JUMPPTR, (heliL-$4000)/64
 // enemyLook: 0 four in a row, 1 two per direction, 2 four (backwards going
 // down), 3 one, 4 two in a row, 5 the frame its move chose (eK)
-eAnim:  .byte 0, 0, 1, 2, 2, 3, 4, 4, 3, 4, 4, 4, 1, 5
-eMaxHP: .byte 0, 1, 2, 1, 1, 255, 1, 1, 255, 1, 255, 2, 10, 3
-eTough: .byte 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0    // a shot does nothing to it
-eFast:  .byte 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0    // robotMove: the fast pace
-eTall:  .byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1    // its sprite twice as high
-ptsLo:  .byte 0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
-ptsHi:  .byte 0, $01, $25, $01, $01, $00, $00, $02, $00, $02, $00, $50, $00, $20
+eAnim:  .byte 0, 0, 1, 2, 2, 3, 4, 4, 3, 4, 4, 4, 1, 5, 3
+eMaxHP: .byte 0, 1, 2, 1, 1, 255, 1, 1, 255, 1, 255, 2, 10, 3, 5
+eTough: .byte 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0    // a shot does nothing to it
+eFast:  .byte 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0    // robotMove: the fast pace
+eTall:  .byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0    // its sprite twice as high
+ptsLo:  .byte 0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+ptsHi:  .byte 0, $01, $25, $01, $01, $00, $00, $02, $00, $02, $00, $50, $00, $20, $50
 moveLo: .byte <noMove, <robotMove, <robotMove, <crawlMove, <crawlMove, <bombMove, <shotMove
         .byte <floatMove, <noMove, <robotMove, <robotMove, <robotMove, <protonMove, <jumpMove
+        .byte <heliMove
 moveHi: .byte >noMove, >robotMove, >robotMove, >crawlMove, >crawlMove, >bombMove, >shotMove
         .byte >floatMove, >noMove, >robotMove, >robotMove, >robotMove, >protonMove, >jumpMove
+        .byte >heliMove
 // where the hitbox starts in the pc cell the enemy stands in (levelLoad):
 // the sprite in the cell's top left corner; the wheeled robot, the flame
 // wheel, Dr. Proton and the jumping robot (32 pixels on the pc, 24 here)
-// 4 pixels in; the ones of two rows (21 sprite lines for 32 pc lines) 11
-// lower: they stand on the floor (Dr. Proton: his craft at the bottom of
-// his two rows). The jumping robot's feet: the bottom of its cell
+// 4 pixels in, the helicopter (64, 48 here) 8; the ones of two rows (21
+// sprite lines for 32 pc lines) 11 lower: they stand on the floor (Dr.
+// Proton: his craft at the bottom of his two rows). The jumping robot's
+// feet and the helicopter's runners: the bottom of its cell
 eSX:    .byte 0, EN_ROBOT_OX, 4+EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, 0
         .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, 4+EN_FWHEEL_OX, 4+EN_PROTON_OX
-        .byte 4+EN_JUMP_OX
+        .byte 4+EN_JUMP_OX, 8+EN_HELI_OX
 eSY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, 0
         .byte EN_FLOAT_OY, EN_BOMB_OY, 11+EN_RABBIT_OY, 11+EN_FIRE_OY, 11+EN_FWHEEL_OY, 11+EN_PROTON_OY
-        .byte 32-EN_JUMP_H
-.errorif E_JUMP != 13, "the per-type tables have 14 entries"
+        .byte 32-EN_JUMP_H, 32-EN_HELI_H
+.errorif E_HELI != 14, "the per-type tables have 15 entries"
 
 bAct:   .fill NB, 0
 bXL:    .fill NB, 0
@@ -2521,7 +2543,6 @@ eV:     .fill NE, 0                 // the bomb: where it is in its bounce
 eHP:    .fill NE, 0
 eA:     .fill NE, 0
 eF:     .fill NE, 0
-eK:     .fill NE, 0                 // eAnim 5: the frame (the jumping robot)
 boomXL: .byte 0
 boomXH: .byte 0
 boomYL: .byte 0

@@ -69,6 +69,25 @@
 .const EN_JUMP_OY = 18
 .const EN_JUMP_W = 24
 .const EN_JUMP_H = 24
+.const EN_HELI_COL = 6
+.const EN_HELI_OX = 0
+.const EN_HELI_OY = 2
+.const EN_HELI_W = 48
+.const EN_HELI_H = 16
+.const EN_HELI_ROT = 3     // the rotor's first row, and its rows
+.const EN_HELI_NROT = 2
+.macro HeliLeft() {
+        .byte $00, $00, $00, $00, $00, $00, $00, $00, $00, $ff, $ff, $ff, $00, $03, $c0, $00, $00, $00, $00, $3f, $c0, $00, $af, $fc, $02, $bd, $7f, $0a, $bf, $fc, $2a, $be, $aa, $2a, $b8, $0f, $aa, $bf, $f3, $aa, $a3, $ff, $00, $0f, $30, $ff, $f0, $30, $00, $0f, $c0, $00, $03, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, 0
+}
+.macro HeliRight() {
+        .byte $00, $00, $00, $00, $00, $00, $00, $00, $3f, $ff, $00, $3f, $00, $00, $ff, $00, $00, $ff, $00, $00, $fc, $00, $02, $ac, $ff, $fb, $08, $ff, $e0, $52, $aa, $a1, $f4, $ff, $fc, $fa, $c0, $08, $f8, $00, $0e, $f8, $00, $03, $0c, $00, $03, $ff, $00, $00, $3f, $00, $00, $30, $00, $00, $00, $00, $00, $00, $00, $00, $00, 0
+}
+.macro HeliRotor() {        // rotor 0 left, right; rotor 1 left, right
+        .byte $ff, $ff, $ff, $00, $03, $c0
+        .byte $ff, $00, $3f, $00, $00, $ff
+        .byte $03, $ff, $cc, $00, $03, $f0
+        .byte $00, $00, $3f, $00, $00, $ff
+}
 .const EN_FRAMES = 27
 .macro EnemyFrames() {
         .byte $00, $00, $00, $3f, $fc, $00, $d5, $54, $00, $c0, $00, $00, $3c, $00, $00, $07, $c0, $00, $00, $00, $00, $3f, $fc, $00, $12, $84, $00, $10, $04, $00, $d2, $8d, $00, $d0, $0d, $00, $d2, $8d, $00, $00, $00, $00, $00, $00, $00, $0e, $b0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, 0

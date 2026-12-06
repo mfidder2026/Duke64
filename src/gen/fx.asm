@@ -65,7 +65,7 @@
 .const TB_FANX   = $0b70
 .const TB_FANY   = $0b78
 .const MAXSLOT   = 31       // moving characters
-.const MAXEN     = 69       // enemies from the map
+.const MAXEN     = 66       // enemies from the map, besides the helicopters
 .const MAXLIFT   = 16       // lifts, and flamethrowers
 .const MAXFAN    = 8        // fans
 .const NROWSLOTS = 96       // places for map rows (duke.asm rowSlots)

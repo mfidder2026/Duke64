@@ -51,6 +51,9 @@
     } else .if (PAT == 21) {        // level 4 (file 4), :START_LEVEL=4 :TX=12 :TY=26: the fan (10,26)
         // blows him right; walk left into it (he gets nowhere), shoot it (1000), walk left past it
         .byte 30,$ff, 150,$fb, 10,$eb, 60,$ff, 150,$fb, 255,$ff
+    } else .if (PAT == 22) {        // level 4 (file 4), :START_LEVEL=4: one jump firing at the helicopter
+        // (26,4) as it comes (2-3 hits); over him it dives onto him and climbs out again
+        .byte 30,$ff, 8,$ee, 40,$ef, 255,$ff, 255,$ff, 255,$ff
     } else {                        // 5 and others: stand still
         .byte 255,$ff
     }

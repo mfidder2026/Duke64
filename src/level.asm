@@ -68,7 +68,10 @@ levelLoad: {
         cli
         jsr animInit
         // the enemies: count, then (type, cell x lo, hi, cell y lo, hi);
-        // each hitbox begins eSX/eSY into its cell (actorsInit does the rest)
+        // each hitbox begins eSX/eSY into its cell (actorsInit does the rest).
+        // The helicopters go to their own places, from NE-4 down (always
+        // looked at: they follow Duke out of the order by x); hNEn becomes
+        // the number of the others, whose order the window uses
         lda #<lvEn
         sta lvP
         lda #>lvEn
@@ -81,16 +84,24 @@ levelLoad: {
         lda #0
         sta enLo
         sta enHi
+        lda #NE-4
+        sta enH
+        ldx #0
         ldy #0
         lda (lvP),y
         sta cnt
         beq done
         inc lvP                 // lvEn is in LVTAB, never at a page end here
-        ldx #0
 loop:   ldy #0
         lda (lvP),y
-        sta eT,x
         sta enT
+        cmp #E_HELI
+        bne !+
+        stx enX
+        ldx enH
+        dec enH
+!:      lda enT
+        sta eT,x
         iny
         lda (lvP),y
         sta eXL,x
@@ -122,14 +133,22 @@ loop:   ldy #0
         sta eYL,x
         bcc !+
         inc eYH,x
+!:      lda enT                 // a helicopter: the next place is still free
+        cmp #E_HELI
+        bne !+
+        ldx enX
+        dex
 !:      inx
-        cpx cnt
+        dec cnt
         bne loop
-done:   rts
+done:   stx hNEn
+        rts
 enT:    .byte 0
+enX:    .byte 0
+enH:    .byte 0
 }
 .errorif (lvEn & $ff) == $ff, "levelLoad steps over lvEn's first byte with inc lvP"
-.errorif MAXEN > NE-3, "NE: the level's enemies and 3 shots"
+.errorif MAXEN > NE-3-MAXHELI, "NE: the level's enemies, the helicopters and 3 shots"
 
 // ---------------------------------------------------------------------
 // moving characters: their next frame (of four) is copied into the

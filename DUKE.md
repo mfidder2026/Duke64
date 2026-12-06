@@ -594,7 +594,7 @@ uitvallen:
   frame, en daar is in de VIC-bank geen 1 KB meer voor.
 
 **Nog niet gedaan:**
-- helikopter, slang, de gang-bonussen (de springrobot en de ventilatoren: zie hun eigen
+- slang, de gang-bonussen (de springrobot, de ventilatoren en de helikopter: zie hun eigen
   stukken);
 - het water spiegelt niet;
 
@@ -1215,3 +1215,81 @@ blies er niets, en gaf een schot 100 punten (ze deden alsof ze een camera waren)
 **Geheugen:** het lage blok loopt nu tot $3f13. Een AUTO+VERIFY-bouw komt tot $3fe9, 22 bytes
 onder $4000. Het hoge blok loopt tot $cf74.
 
+## De helikopter (2026-12-06)
+
+De helikopter (0x3022) staat in 5 van de 12 kaarten, 8 keer: in level 4 (1), 8 (2), 9 (1), B (3)
+en C (1). Hij is 4 x 2 tegels, 64 x 32 px, en stond tot nu toe op de lijst van weggelaten acteurs.
+
+**Wat de pc doet** (re-Duke `behaviour.js` 0x3022; een pc-beeld is 4 van onze beelden):
+- De eerste keer dat hij in beeld is, start hij. Staat hij op de grond, dan klimt hij eruit:
+  22 pc-beelden 2 px omhoog.
+- Hij vliegt naar Duke toe: om het andere pc-beeld 8 px opzij, niet door een muur. Hangt hij
+  boven Duke (zijn midden binnen 8 px), dan blijft hij daar.
+- 4 treffers. Na 2 treffers duikt hij als hij boven Duke hangt: 22 pc-beelden 2 px omlaag, of
+  tot de grond, en dan klimt hij weer 22 pc-beelden. Dat herhaalt zich.
+- Na 4 treffers valt hij 4 px per pc-beeld. Op de grond ontploft hij: 5000 punten.
+- Aanraken doet Duke pijn.
+- De beelden: de romp (ANIM3 20-31) en de rotor (ANIM3 32-47 en ANIM4 0-7). Naar links helt hij
+  voorover, naar rechts achterover. De rotor wisselt elk pc-beeld, bij alle helikopters tegelijk.
+  Elk beeld klinkt het geluid van de rotor.
+
+**Hier:**
+- `tools/enemies_c64.py`: de helikopter recht (ANIM3 40-47 over 24-27), 64 x 32 tot 48 x 21
+  samengeperst, net als de andere vijanden, en verdeeld over twee sprites naast elkaar.
+  - Lichtrood (`$d025`, de huid van Duke) mag alleen waar de pc rood heeft (de lampjes). Eerst
+    kwam het op de romp, als tussenkleur van donker- en lichtgrijs.
+  - De rotorbeelden verschillen alleen in rij 3-5. `HeliRotor()` heeft die rijen van beide
+    beelden (36 bytes).
+- De twee helften staan op de twee vrije sprite-plekken in de VIC-bank: `heliL` ($5ac0, na de
+  vijanden) en `heliR` ($5fc0, na de explosie). Daar kost het dus geen geheugen. `heliRotor`
+  schrijft om de 4 beelden de andere rotorrijen in beide helften. Alle helikopters delen dus één
+  rotorbeeld, net als op de pc.
+- `src/heli.asm` (nieuw, in het blok vanaf $8000), vijandsoort `E_HELI` (14):
+  - `heliMove`: starten (`eK`), klimmen (`eV`, 88 beelden, een pixel om het andere beeld), duiken
+    (`eBY`), 1 px per beeld naar Duke toe (`eD`: 0 links, 1 erboven, 2 rechts), de muurtest aan
+    de randen van de 64 px van de pc in zijn onderste rij, vallen en ontploffen (de grote
+    explosie, `SFX_BIG`, 5000 punten).
+  - `heliLook`: de linkerhelft op plek `slot`, de rechter 24 px verder op de volgende, elk alleen
+    als hij in beeld is. Naar links zakt de linkerhelft een lijn, naar rechts de rechter. Zo helt
+    hij een beetje over, zonder extra beelden. Zijn er geen twee plekken meer vrij, dan wacht hij
+    op zijn beurt, zoals vijanden flikkeren als er te veel zijn.
+- `hitEnemy` neemt de helikopter zijn laatste punt niet af (zoals bij Dr. Proton). Met 1 punt
+  valt hij.
+- **Eigen plekken in de lijst.** De motor kijkt alleen naar de vijanden in een venster rond de
+  camera, op x gesorteerd. Een helikopter die Duke achternavliegt, raakt uit die volgorde.
+  `levelLoad` zet helikopters daarom op eigen plekken (NE-4 tot NE-6, hoogstens `MAXHELI` = 3),
+  vlak voor de 3 plekken voor schoten. Die plekken komen elk beeld aan de beurt, net als de
+  schoten. `hNEn` wordt het aantal andere vijanden. `MAXEN` (de andere vijanden) gaat van 69
+  naar 66. Daardoor vallen er in level 6, 7 en B 3, 3 en 1 vijand(en) meer weg (gelijk verdeeld).
+- Anders dan de pc:
+  - Hij start zodra hij dicht bij beeld komt (tot 64 px erbuiten), niet pas in beeld.
+  - Ver buiten beeld staat hij stil, zoals alle vijanden. Op de pc vliegt hij door.
+  - Hij helt met een lijn verschil tussen de twee helften, in plaats van met eigen beelden.
+  - Geen rookwolkjes na een treffer, geen brokstukken bij de ontploffing, geen rotorgeluid.
+
+**Geheugen:**
+- De helikoptercode past nergens meer. Er is ruimte gemaakt:
+  - `eSl` en `eK` (elk 72 bytes) staan nu in page 2: $0200 (de invoerbuffer van BASIC) en $02a7
+    (na de tabellen van de KERNAL). Beide worden bij elk levelbegin gezet (`jumpCam`,
+    `actorsInit`).
+  - De help- en bestelteksten (`story1`, `story2`, `controls`, `order1`, `order2`) waren tot
+    40 tekens aangevuld met spaties. Nu begint elke regel bij zijn eerste teken en stopt hij bij
+    zijn laatste, en lege regels zijn weg. Dat scheelt 620 bytes. Het scherm is teken voor teken
+    hetzelfde gebleven (nagerekend, en de verhaal- en bestelpagina bekeken in VICE).
+- Het lage blok loopt nu tot $3ead (was $3f13), het hoge tot $cf41 (was $cf74). Een
+  AUTO+VERIFY-bouw komt tot $3f83, een AUTO+MARKS-bouw tot $3f03.
+
+**Getest in VICE** (level 4, file 4: de helikopter op (26,4), Duke begint op (14,5)):
+- `:PAT=5 :START_LEVEL=4`: hij hangt drie rijen boven de vloer en vliegt naar links, 1 px per
+  beeld (x 424 → 220). Boven Duke blijft hij hangen (eD 1). De rotor wisselt om de 4 beelden.
+- `:PAT=19 :START_LEVEL=4` (springen en schieten): 4 treffers terwijl hij aankomt. Dan valt hij
+  (y 64 → 112), ontploft op de vloer en de score wordt 5000. Hij viel op Duke: 1 gezondheid eraf.
+- `:PAT=22 :START_LEVEL=4` (nieuw: één keer springen en schieten): 2 treffers. Boven Duke duikt
+  hij van y 64 naar 108 en klimt weer naar 64, steeds opnieuw. Duke verliest gezondheid bij elke
+  duik.
+- Fout onderweg: de helikopter dook meteen bij de start. `actorsInit` zet de begin-y in `eBY`,
+  dat hier de duikteller is. Nu zet de start `eBY` op 0.
+- Level 8 en C: 50 + 2 en 44 + 1 vijanden, helikopters op plek 67-68, Duke loopt en schiet.
+- `:PAT=19` (Dr. Proton, level B, nu met 3 helikopters): 10 → 1, de vlucht, `quit` 3, 100000.
+- `:PAT=20` (de springrobot): 100 → 2100.
+- flowtest en toetsentest: alles goed.
