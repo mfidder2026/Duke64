@@ -43,10 +43,11 @@
 .const FX_BELTR     = 41
 .const FX_ROCKET    = 42
 .const FX_GRATE     = 43
+.const FX_FAN       = 44
 .const LVLOAD    = $6000    // where a level file loads
 .const LVMAX     = $2000    // its largest size
 .const HEADSIZE  = 32
-.const TABSIZE   = $0b70    // the tables (unpacked to LVTAB)
+.const TABSIZE   = $0b80    // the tables (unpacked to LVTAB)
 .const TB_COL    = $0000
 .const TB_TL     = $0100
 .const TB_TR     = $0200
@@ -61,7 +62,10 @@
 .const TB_LIFTX  = $0ac0
 .const TB_LIFTY  = $0ad0
 .const TB_FLAME  = $0ae0
+.const TB_FANX   = $0b70
+.const TB_FANY   = $0b78
 .const MAXSLOT   = 31       // moving characters
 .const MAXEN     = 69       // enemies from the map
 .const MAXLIFT   = 16       // lifts, and flamethrowers
+.const MAXFAN    = 8        // fans
 .const NROWSLOTS = 96       // places for map rows (duke.asm rowSlots)

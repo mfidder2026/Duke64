@@ -41,9 +41,10 @@ NAMES = "0123456789abc"         # WORLDAL1..9, A, B, C
 LVLOAD, LVMAX, HEADSIZE = 0x6000, 0x2000, 32
 TB = {"COL": 0x000, "TL": 0x100, "TR": 0x200, "BL": 0x300, "BR": 0x400, "KIND": 0x500, "FX": 0x600,
       "SHOT": 0x700, "AFTER": 0x800, "ROWIX": 0x900, "EN": 0x960, "LIFTX": 0xAC0, "LIFTY": 0xAD0,
-      "FLAME": 0xAE0}
-TABSIZE = 0xB70
+      "FLAME": 0xAE0, "FANX": 0xB70, "FANY": 0xB78}
+TABSIZE = 0xB80
 MAXSLOT, MAXEN, MAXLIFT, NROWSLOTS = 31, 69, 16, 96
+MAXFAN = 8                      # fans: per fan its column (+128: it blows to the right) and row
 FROZEN = set()                  # levels whose moving tiles stand still (too many characters)
 
 # C64 colours (VICE "pepto" palette) and the EGA colour each pc colour becomes
@@ -124,7 +125,7 @@ FX = OrderedDict((n, i) for i, n in enumerate((
     "card", "boots", "hook", "ammo", "robo",
     "exit", "hurt", "lockR", "lockG", "lockB", "lockM", "doorR", "doorG", "doorB", "doorM",
     "camera", "bridge", "lift", "dyna", "slot", "rslot", "ffield", "tele", "beltL", "beltR", "rocket",
-    "grate")))
+    "grate", "fan")))
 
 # pickups: (graphic, fx); a box turns into its pickup when shot
 ITEM = {
@@ -209,6 +210,7 @@ class Level:
         self.rockets = []       # (x, y): a rocket's lowest cell
         self.flames = []        # (x, y, direction, 3 background tiles, 3 flame tiles)
         self.girders = []       # (first col, row, end col): the red girder the robohand slot lays
+        self.fans = []          # (x, y, blows right): a fan's lower cell
         self.spawn = None
         self.left_out = Counter()
         self.letters = 0
@@ -349,12 +351,13 @@ class Level:
                         at(xx, y, self.tile(("belt", d, "end"), over(tile_px(0x1C00), "SOLID0", 34), K_SOLID, fx=d))
                 elif v in (0x3003, 0x3005):
                     pass                            # a belt's end: done with its start
-                elif v in (0x301B, 0x301C):         # fan: shoot it, 1000 (its wind is not in yet)
+                elif v in (0x301B, 0x301C):         # fan: it turns and blows Duke away; shot (1000)
+                    self.fans.append((x, y, v == 0x301C))   # it stops and stays, the tile without fx
                     for dy in (-1, 0):
                         b = res[y + dy][x]
-                        at(x, y + dy, self.tile(("fan", dy, b), over(self.under(b), "ANIM3", 13 + dy), fx="camera",
-                                                shot=self.plain(b)))
-                    self.left_out["ventilator (staat stil, blaast niet)"] += 1
+                        fr = [over(self.under(b), "ANIM3", 13 + dy + 2 * k) for k in range(4)]
+                        still = self.tile(("fan", dy, b), fr[0])
+                        at(x, y + dy, self.tile(("fanon", dy, b), fr[0], fx="fan", shot=still, anim=fr))
                 elif v in (0x3026, 0x3027):         # rock halves: decoration, solid as the map says
                     at(x, y, self.tile(("rock", v, bgv), over(self.under(bgv), "ANIM4", 12 + v - 0x3026),
                                        self.tiles[self.plain(bgv)]["kind"]))
@@ -456,9 +459,14 @@ class Level:
                     if any(c != f[0] for c in f):
                         sl.add(f)
             return len(sl)
-        moving = [k for u, k in least if u >= 2 and self.n not in FROZEN]
+        fans = [k for u, k in least if self.tiles[k]["fx"] == FX["fan"]]
+        moving = [k for u, k in least if u >= 2 and k not in fans and self.n not in FROZEN]
         while moving and nslots(moving) > MAXSLOT:
             moving.pop(0)
+        if fans and nslots(moving + fans) <= MAXSLOT and self.n not in FROZEN:
+            moving += fans                          # the fans turn if all of them fit, used once or not
+        elif fans:
+            self.left_out["ventilatoren draaien niet (te veel bewegende tekens)"] += 1
         for k in keys:
             t = self.tiles[k]
             if t["anim"] and k not in moving:
@@ -635,6 +643,12 @@ class Level:
         for i, (x, y) in enumerate(self.lifts[:MAXLIFT]):
             tab[TB["LIFTX"] + i] = x
             tab[TB["LIFTY"] + i] = y
+        tab[TB["FANX"]:TB["FANX"] + 2 * MAXFAN] = bytes([255] * 2 * MAXFAN)
+        for i, (x, y, right) in enumerate(self.fans[:MAXFAN]):
+            tab[TB["FANX"] + i] = x | (128 if right else 0)
+            tab[TB["FANY"] + i] = y
+        if len(self.fans) > MAXFAN:
+            problems.append("%d ventilatoren, hoogstens %d" % (len(self.fans), MAXFAN))
         for i, (x, y, d, bgs, fl) in enumerate(self.flames[:MAXLIFT]):
             tab[TB["FLAME"] + 9 * i:TB["FLAME"] + 9 * i + 9] = bytes(
                 [x, y, d & 255] + [self.num[b] for b in bgs] + [self.num[f] for f in fl])
@@ -861,6 +875,7 @@ def write_fx():
     o.append(".const MAXSLOT   = %d       // moving characters" % MAXSLOT)
     o.append(".const MAXEN     = %d       // enemies from the map" % MAXEN)
     o.append(".const MAXLIFT   = %d       // lifts, and flamethrowers" % MAXLIFT)
+    o.append(".const MAXFAN    = %d        // fans" % MAXFAN)
     o.append(".const NROWSLOTS = %d       // places for map rows (duke.asm rowSlots)" % NROWSLOTS)
     open(os.path.join(ROOT, "src", "gen", "fx.asm"), "w").write("\n".join(o) + "\n")
 

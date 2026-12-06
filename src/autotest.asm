@@ -48,6 +48,9 @@
     } else .if (PAT == 20) {        // level 1, :TX=69 :TY=70: stand and keep firing to the right at
         // the jumping robot (75,67); three hits: 2000 points
         .byte 30,$ff, 250,$ef, 250,$ef, 250,$ef, 255,$ff
+    } else .if (PAT == 21) {        // level 4 (file 4), :START_LEVEL=4 :TX=12 :TY=26: the fan (10,26)
+        // blows him right; walk left into it (he gets nowhere), shoot it (1000), walk left past it
+        .byte 30,$ff, 150,$fb, 10,$eb, 60,$ff, 150,$fb, 255,$ff
     } else {                        // 5 and others: stand still
         .byte 255,$ff
     }

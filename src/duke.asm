@@ -131,6 +131,8 @@
 .label lvLiftX  = LVTAB+TB_LIFTX
 .label lvLiftY  = LVTAB+TB_LIFTY
 .label lvFlame  = LVTAB+TB_FLAME
+.label lvFanX   = LVTAB+TB_FANX  // per fan its column (+128: it blows right), $ff = none
+.label lvFanY   = LVTAB+TB_FANY  // and the row of its lower tile
 #import "soundids.asm"
 #import "zp.asm"
 #import "sprites.asm"

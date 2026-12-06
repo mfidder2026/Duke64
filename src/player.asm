@@ -513,6 +513,88 @@ grateAt: {
 }
 
 // ---------------------------------------------------------------------
+// fans (pc 0x301b blows left, 0x301c right; re-Duke behaviour.js): while
+// one turns, Duke up to 64 pixels in front of it, the row under his feet
+// its own or one or two lower, is blown away 2 pixels a frame (pc: 8 a pc
+// frame, as fast as he walks: against it he gets nowhere). Shot, its
+// tiles lose FX_FAN (actors.asm shootTile): it stops
+fans: {
+        lda dieT
+        beq !+
+        rts
+!:      lda pxL                 // his middle - 8
+        sec
+        sbc #8-PW/2
+        sta fnL
+        lda pxH
+        sbc #0
+        sta fnH
+        ldx #MAXFAN-1
+fl:     lda lvFanY,x
+        cmp #$ff
+        beq nx
+        sta ty
+        lda pdRow
+        sec
+        sbc ty
+        cmp #3
+        bcs nx
+        lda lvFanX,x            // d = his middle - the fan's middle
+        and #$7f
+        sta tx
+        asl
+        asl
+        asl
+        asl
+        sta wL
+        lda tx
+        lsr
+        lsr
+        lsr
+        lsr
+        sta wH
+        lda fnL
+        sec
+        sbc wL
+        sta wL
+        lda fnH
+        sbc wH
+        ldy lvFanX,x
+        bmi rt
+        cmp #$ff                // blowing left: -64 < d < 0
+        bne nx
+        lda wL
+        cmp #$c1
+        bcc nx
+        lda #-RUNSPD
+        bne go
+rt:     cmp #0                  // blowing right: 0 < d < 64
+        bne nx
+        lda wL
+        beq nx
+        cmp #64
+        bcs nx
+        lda #RUNSPD
+go:     sta fnD
+        stx fnI
+        jsr kindAt              // does it still turn?
+        lda lvFx,x
+        ldx fnI
+        cmp #FX_FAN
+        bne nx
+        lda fnD
+        jmp moveX
+nx:     dex
+        bpl fl
+        rts
+fnL:    .byte 0
+fnH:    .byte 0
+fnD:    .byte 0
+fnI:    .byte 0
+}
+.errorif MAXFAN != 8, "fans: lvFanX/Y hold 8"
+
+// ---------------------------------------------------------------------
 // move A (signed) pixels sideways, stopped by solid tiles
 moveX: {
         sta dxv

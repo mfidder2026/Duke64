@@ -50,6 +50,7 @@ propsUpdate: {
         jsr cellOf
         sta pdRow
         jsr belts
+        jsr fans                // (player.asm)
         jsr bridge
         jsr lifts
         jsr flames

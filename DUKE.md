@@ -594,8 +594,8 @@ uitvallen:
   frame, en daar is in de VIC-bank geen 1 KB meer voor.
 
 **Nog niet gedaan:**
-- helikopter, slang, de wind van de ventilatoren, de gang-bonussen (de springrobot: zie
-  "De springrobot");
+- helikopter, slang, de gang-bonussen (de springrobot en de ventilatoren: zie hun eigen
+  stukken);
 - het water spiegelt niet;
 
 ## Level 7 uitgezocht, tools ook voor Windows (2026-12-02)
@@ -1165,3 +1165,53 @@ De muurtest kijkt naar waar zijn rand na de stap komt, 8 px boven zijn voeten.
   de score gaat van 100 naar 2100.
 - `:PAT=19` (Dr. Proton, level B heeft nu ook 9 springrobots): 10 → 1, de vlucht, `quit` 3.
 - flowtest en toetsentest: alles goed.
+
+## De ventilatoren (2026-12-06)
+
+Ventilatoren (0x301B blaast naar links, 0x301C naar rechts) staan in 7 van de 12 kaarten, 25 in
+totaal: in level 4 (1), 5 (5), 6 (5), 8 (2), 9 (4), A (6) en B (2). Tot nu toe stonden ze stil,
+blies er niets, en gaf een schot 100 punten (ze deden alsof ze een camera waren).
+
+**Wat de pc doet** (re-Duke `behaviour.js`, `fanBlades`; een pc-beeld is 4 van onze beelden):
+- Een ventilator is 1 x 2 tegels. Zolang hij aan staat, draaien de bladen (ANIM3 12-19, 4 beelden,
+  een per pc-beeld).
+- De wind: drie `contactAt`-proeven, 1, 2 en 3 tegels voor hem uit. Staat Duke daar, en kan hij
+  opzij (`shoveFree`), dan gaat hij elk pc-beeld 8 px weg van de ventilator. Dat is net zo snel
+  als hij loopt: ertegenin lopen gaat niet. In de hoogte telt de rij onder zijn voeten: die van
+  de ventilator zelf, of een of twee lager.
+- Een schot: 1000 punten. De bladen lopen langzaam uit, en dan staat hij voorgoed stil. Hij blijft
+  staan en blaast niet meer.
+
+**Hier:**
+- `tools/pclevel.py`:
+  - een nieuwe effectsoort `FX_FAN` voor de twee tegels van een draaiende ventilator, met de
+    4 beelden als bewegende tegel. Hun schot-tegel is dezelfde ventilator zonder effect en
+    zonder beweging.
+  - een tabel `FANX`/`FANY` (8 plekken, $ff = geen) achter de vlammenwerpers: per ventilator de
+    kolom (+128 als hij naar rechts blaast) en de rij van zijn onderste tegel. `TABSIZE` wordt
+    $b80; daarmee loopt `LVTAB` precies tot `HIROWS`.
+  - De bladen draaien alleen als alle ventilatoren van een level erbij passen, naast de bewegende
+    tekens die er al waren. Een halve ventilator die draait, kan zo niet. In level 6 en B passen
+    ze niet (28 en 27 van de 31): daar staan de bladen stil, maar de wind werkt wel.
+- `player.asm`, `fans` (elk beeld, vanuit `props.asm`, na de lopende banden): per ventilator uit
+  de tabel. Is de rij onder Dukes voeten die van de ventilator of een of twee lager, en ligt zijn
+  midden tot 64 px voor die van de ventilator, en heeft de onderste tegel nog `FX_FAN`, dan gaat
+  hij 2 px opzij met `moveX`. Die kijkt ook naar muren, net als bij de lopende banden.
+- `actors.asm`, `shootTile`: een geraakte ventilator geeft 1000 punten. Beide tegels worden de
+  stille ventilator, dus het effect is weg en de wind ook.
+- Anders dan de pc: de bladen lopen niet langzaam uit, maar staan meteen stil. Een schot op een
+  stille ventilator gaat erdoor; op de pc blijft het steken.
+
+**Getest in VICE:**
+- `:PAT=5 :START_LEVEL=4 :TX=12 :TY=26`, level 4 (de ventilator op (10,26) blaast naar rechts):
+  Duke wordt van x 195 naar 227 geblazen. Daar is zijn midden 64 px van de ventilator, en blijft
+  hij staan. De bladen draaien.
+- `:PAT=21` (nieuw, zelfde plek): Duke loopt naar links, de wind in. Hij blijft op x 225. Dan
+  schiet hij: +1000, en hij komt vooruit. Daarna loopt hij langs de stille ventilator.
+- `:PAT=5 :START_LEVEL=6 :TX=75 :TY=69`, level 5 (de ventilator op (77,68) blaast naar links):
+  Duke gaat van x 1203 naar 1171.
+- flowtest en toetsentest: alles goed.
+
+**Geheugen:** het lage blok loopt nu tot $3f13. Een AUTO+VERIFY-bouw komt tot $3fe9, 22 bytes
+onder $4000. Het hoge blok loopt tot $cf74.
+

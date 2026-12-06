@@ -2148,15 +2148,17 @@ phasePts: .byte $01, $05, $20, $50
 shootTile: {
         pha
         lda lvFx,x
+        cmp #FX_ROCKET          // a rocket goes off
+        bne !+
+        pla
+        jmp rocketGo
+!:      cmp #FX_FAN             // a fan: 1000, it stops (both its tiles)
+        beq fan
         cmp #FX_CAMERA
         bne !+
         lda #$00                // a camera: 100
         ldx #$01
         jsr addScore
-!:      cmp #FX_ROCKET          // a rocket goes off
-        bne !+
-        pla
-        jmp rocketGo
 !:      pla
         jsr setTile             // keeps tx, ty
         ldy ty                  // dynamite: the fuse begins to burn
@@ -2170,10 +2172,29 @@ shootTile: {
         tax
         lda lvFx,x
         cmp #FX_DYNA
-        bne !+
+        bne snd
         jsr dyStart
-!:      lda #SFX_HIT
+snd:    lda #SFX_HIT
         jmp sfx
+fan:    lda #$00
+        ldx #$10
+        jsr addScore
+        pla
+        jsr setTile
+        inc ty                  // its other tile, under or over it
+        jsr off
+        dec ty
+        dec ty
+        jsr off
+        inc ty
+        jmp snd
+off:    jsr kindAt
+        lda lvFx,x
+        cmp #FX_FAN
+        bne !+
+        lda lvShot,x
+        jmp setTile
+!:      rts
 }
 
 // a rocket was shot at tx, ty (pc: it burns, flies off and punches holes):
