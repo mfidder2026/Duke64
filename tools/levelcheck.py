@@ -8,6 +8,8 @@ zwaartekracht 5/16, eerder loslaten = lagere sprong) vanaf de startplek, en zoek
 waar Duke kan komen. Mee doen: sleutel, slot en deuren (heeft hij de rode sleutel en het slot
 gehaald, dan zijn de rode deuren open), de instortende brug (heeft hij erop gestaan, dan valt hij
 erdoor) en de liften (staat hij erop, dan kan hij mee omhoog tot zijn hoofd ergens tegen stoot).
+Met de grijphaken hangt hij aan een rooster waar hij met zijn hoofd tegenaan springt; hij kan
+erlangs, laat los met omlaag, en klimt erop als er twee rijen vrij zijn (src/player.asm).
 Vijanden doen niet mee. Het plaatje toont de C64-kaart met in groen waar Duke komt, rood:
 voorwerpen die hij niet haalt, geel: de uitgang.
 Gemaakt naar de controle van het oude tools/levels.py (git 9912c33).
@@ -29,9 +31,14 @@ AIR, SOLID = 0, 1
 
 
 class Sim:
-    def __init__(self, kinds):
+    def __init__(self, kinds, grates=frozenset()):
         self.kinds = kinds
         self.jumpv = JUMPV
+        self.grates = grates                            # cells he can hang from (the hooks)
+        self.hook = False
+
+    def grate(self, tx, ty):
+        return (tx, ty) in self.grates and self.kind(tx, ty) == SOLID
 
     def kind(self, tx, ty):
         if 0 <= tx < W and 0 <= ty < H:
@@ -47,6 +54,11 @@ class Sim:
             px = self.move_x(px, py, -RUN)
         if r:
             px = self.move_x(px, py, RUN)
+        if gnd == 2:                                    # hanging: along the grating, or off it
+            row = (py >> 4) - 1
+            if self.grate((px + 1) >> 4, row) or self.grate((px + PW - 2) >> 4, row):
+                return (px, py, pys, 0, 2)
+            return (px, py, pys, 0, 0)
         if nu and gnd:
             vy, gnd = self.jumpv, 0
         if not u and vy < JUMPCUT:
@@ -75,6 +87,8 @@ class Sim:
             ty0, ty = py >> 4, npy >> 4
             if ty != ty0 and (self.kind(ca, ty) == SOLID or self.kind(cb, ty) == SOLID):
                 npy, vy, snapped = ty0 * 16, 0, True
+                if self.hook and (self.grate(ca, ty) or self.grate(cb, ty)):
+                    return (px, npy, npy * 16, 0, 2)    # the hooks: he hangs from it
         py = npy
         pys = py * 16 if snapped else npys
         gnd = 0
@@ -98,22 +112,36 @@ def explore(sim, start):
         for hold in ((60,) if dx == 0 else (6, 12, 18, 26, 60)):
             for up in (60, 9):
                 plans.append(("jump", dx, hold, up))
+    hplans = [("walk", -1, 4, 0), ("walk", 1, 4, 0), ("drop", 0, 0, 0), ("climb", 0, 0, 0)]
     while todo:
         s = todo.pop()
-        k = (s[0] >> 2, s[1] >> 2)
+        k = (s[0] >> 2, s[1] >> 2, s[4])
         if k in seen:
             continue
         seen.add(k)
         touched |= body_cells(s)
-        for kind, dx, hold, up in plans:
+        for kind, dx, hold, up in (hplans if s[4] == 2 else plans):
             t = s
+            if kind == "climb":                         # up onto the grating, two free rows above it
+                row, px = (t[1] >> 4) - 1, t[0]
+                cols = ((px + 1) >> 4, (px + PW - 2) >> 4)
+                if any(sim.kind(c, rr) == SOLID for c in cols for rr in (row - 1, row - 2)):
+                    continue
+                py = row * 16 - PH
+                t = (px, py, py * 16, 0, 1)
+                touched |= body_cells(t)
+                if (t[0] >> 2, t[1] >> 2, 1) not in seen:
+                    todo.append(t)
+                continue
+            if kind == "drop":
+                t = (t[0], t[1], t[2], 0, 0)
             for f in range(600):
                 l, r = (dx < 0 and f < hold), (dx > 0 and f < hold)
                 t = sim.step(t, l, r, kind == "jump" and f < up, kind == "jump" and f == 0)
                 touched |= body_cells(t)
                 if f >= (hold if kind == "walk" else 2) and t[4]:
                     break
-            if t[4] and (t[0] >> 2, t[1] >> 2) not in seen:
+            if t[4] and (t[0] >> 2, t[1] >> 2, t[4]) not in seen:
                 todo.append(t)
     return touched
 
@@ -133,6 +161,8 @@ def check(n):
             if shot and fx[shot]:
                 cells_fx.setdefault(fx[shot], set()).add((x, y))
     F = pclevel.FX
+    grates = frozenset({(x, y) for y in range(H) for x in range(W) if fx[lv.cells[y][x]] == F["grate"]}
+                       | {(x, gy) for gx, gy, ge in lv.girders for x in range(gx - 1, ge)})
     sx, sy = lv.spawn
     py0 = (sy + 1) * 16 - PH
     s = (sx * 16 + 11, py0, py0 * 16, 0, 0)
@@ -177,14 +207,15 @@ def check(n):
     # him up its column; a teleporter to the other one; the boots make him jump higher
     touched = set()
     starts = {s}
-    # the boots of level 5 stay Duke's: the levels after it are played with them; so does the
-    # robohand of level 7
+    # the boots of level 5 stay Duke's: the levels after it are played with them; so do the
+    # robohand of level 7 and the grappling hooks of level 8
     opened, bridge, boots = set(), False, n in (6, 7, 8, 9, 10, 11, 12)
-    robo = n > 7
+    robo, hook = n > 7, n > 8
     while True:
         k = world(opened, bridge)
-        sim = Sim(k)
+        sim = Sim(k, grates)
         sim.jumpv = JUMPV_BOOTS if boots else JUMPV
+        sim.hook = hook
         t = set()
         for st in list(starts):
             t |= explore(sim, st)
@@ -220,14 +251,16 @@ def check(n):
                                                        for xx in range(rx - 10, rx + 11)):
                 new_opened.add(("rocket", rx, ry))
         new_boots = boots or has("boots", touched)
-        if new_opened == opened and new_starts == starts and new_bridge == bridge and new_boots == boots:
+        new_hook = hook or has("hook", touched)
+        if new_opened == opened and new_starts == starts and new_bridge == bridge and new_boots == boots \
+                and new_hook == hook:
             break
-        opened, starts, bridge, boots = new_opened, new_starts, new_bridge, new_boots
+        opened, starts, bridge, boots, hook = new_opened, new_starts, new_bridge, new_boots, new_hook
     report = []
     exit_ok = bool(cells_fx.get(F["exit"], set()) & touched)
     report.append("uitgang: " + ("bereikbaar" if exit_ok else "NIET bereikbaar"))
     report.append("open: " + (", ".join(sorted(str(o) if isinstance(o, str) else "raket" for o in opened)) or "-")
-                  + ("; schoenen" if boots else ""))
+                  + ("; schoenen" if boots else "") + ("; haken" if hook else ""))
     picks = {(x, y) for f, cs in cells_fx.items() if 1 <= f <= F["balloon"] for x, y in cs}
     missed = sorted(picks - touched)
     report.append("voorwerpen: %d van %d bereikbaar" % (len(picks) - len(missed), len(picks)))

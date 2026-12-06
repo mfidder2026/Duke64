@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""duke_c64.py - zet de echte pc-Duke (MAN0/MAN1/MAN3.DN1) om naar C64-sprites.
+"""duke_c64.py - zet de echte pc-Duke (MAN0/MAN1/MAN2.DN1) om naar C64-sprites.
 
     python3 tools/duke_c64.py        -> src/gen/duke.asm      (sprites en x-verschuivingen)
                                         build/duke_c64.png    (pc | C64, per frame)
@@ -18,7 +18,7 @@ Elk deel krijgt per frame zijn eigen venster van 24 pixels (rennen met het gewee
 27 breed) en dus zijn eigen x-verschuiving, gerekend tegen de hitbox van 10 pixels die
 midden onder de benen van het staan-frame ligt.
 
-Frames van de motor: 0 staan, 1-4 rennen, 5 springen, 6 vallen, 7 klimmen; 8-15 hetzelfde
+Frames van de motor: 0 staan, 1-4 rennen, 5 springen, 6 vallen, 7 hangen (grijphaken); 8-15 hetzelfde
 naar links.
 """
 import os
@@ -49,8 +49,8 @@ COL_JEANS = 6     # eigen kleur van de broek: blauw
 
 # engine frame -> (MAN file, frame in that file)
 PC_FRAME = [
-    (1, 1), (0, 4), (0, 5), (0, 6), (0, 7), (0, 9), (0, 11), (3, 6),
-    (1, 0), (0, 0), (0, 1), (0, 2), (0, 3), (0, 8), (0, 10), (3, 3),
+    (1, 1), (0, 4), (0, 5), (0, 6), (0, 7), (0, 9), (0, 11), (2, 8),
+    (1, 0), (0, 0), (0, 1), (0, 2), (0, 3), (0, 8), (0, 10), (2, 4),
 ]
 
 # EGA colour -> class: Y haar, S huid/vest, W geweer/wit, B broek, . niets
@@ -184,7 +184,7 @@ def broek_bytes(rijen):
 
 
 def maak():
-    man = {n: laad(n) for n in (0, 1, 3)}
+    man = {n: laad(n) for n in (0, 1, 2)}
     frames = [frame(man[m], l) for m, l in PC_FRAME]
     uit = []
     for k, px in enumerate(frames):
@@ -203,7 +203,7 @@ def maak():
 
 
 def schrijf_asm(uit, fn):
-    r = ["// gemaakt door tools/duke_c64.py uit pc-original/MAN0, MAN1, MAN3.DN1: niet met de hand",
+    r = ["// gemaakt door tools/duke_c64.py uit pc-original/MAN0, MAN1, MAN2.DN1: niet met de hand",
          "// veranderen. DukeBody: 16 multicolor-frames (het lijf), DukeJeans: 16 hires-frames (de",
          "// broek). DUKE_DX_BODY/DUKE_DX_JEANS: x van elke sprite min de linkerkant van de hitbox.",
          ".const DUKE_DX_BODY = List().add(%s)" % ", ".join(str(f["dx_lijf"]) for f in uit),

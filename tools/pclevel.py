@@ -95,6 +95,11 @@ def solid(v):
     return 0x1800 < v < 0x3000
 
 
+def grate(v):
+    """a solid map value Duke can hang from with the grappling hooks (re-Duke isGrateCode)"""
+    return v >= 0x2EE0 or 0x1B80 <= v <= 0x1CA0
+
+
 def tile_px(v):
     """16x16 EGA pixels of map value v (< 0x3000); 0/0x20 = black"""
     if v in (0, 0x20):
@@ -118,7 +123,8 @@ FX = OrderedDict((n, i) for i, n in enumerate((
     "keyR", "keyG", "keyB", "keyM", "letD", "letU", "letK", "letE", "balloon",
     "card", "boots", "hook", "ammo", "robo",
     "exit", "hurt", "lockR", "lockG", "lockB", "lockM", "doorR", "doorG", "doorB", "doorM",
-    "camera", "bridge", "lift", "dyna", "slot", "rslot", "ffield", "tele", "beltL", "beltR", "rocket")))
+    "camera", "bridge", "lift", "dyna", "slot", "rslot", "ffield", "tele", "beltL", "beltR", "rocket",
+    "grate")))
 
 # pickups: (graphic, fx); a box turns into its pickup when shot
 ITEM = {
@@ -218,7 +224,9 @@ class Level:
             v = 0
         if 0x20 < v < 0x5E0:                       # animated: four tiles in a row
             return self.tile(("anim", v), anim=[tile_px(v + 0x20 * k) for k in range(4)])
-        return self.tile(("map", v), tile_px(v), K_SOLID if solid(v) else K_AIR)
+        if not solid(v):
+            return self.tile(("map", v), tile_px(v), K_AIR)
+        return self.tile(("map", v), tile_px(v), K_SOLID, fx="grate" if grate(v) else "none")
 
     def under(self, v):
         """the pixels an actor is drawn over"""
@@ -368,7 +376,7 @@ class Level:
                         xx += 1
                     # a tile of its own: its characters are kept like an actor's (as a plain
                     # map tile, used three times, its stripes merged into the background)
-                    at(x, y, self.tile(("girder",), tile_px(0x2FE0), K_SOLID))
+                    at(x, y, self.tile(("girder",), tile_px(0x2FE0), K_SOLID, fx="grate"))
                     self.girders.append((x + 1, y, xx))
                 elif v in (0x3014, 0x3028, 0x303D, 0x3041):
                     pass                            # water, windows, Proton's screen
@@ -504,10 +512,10 @@ class Level:
                 g = sig(k)
                 rep[k] = first.setdefault(g, k)
         reps = [e] + [k for k in keys if k != e and rep[k] == k]
-        # still more than 256: plain tiles (no effect) that look most alike merge, the least
-        # used first, only with a tile of the same kind (solid or air)
+        # still more than 256: plain tiles (no effect, or a grating) that look most alike merge,
+        # the least used first, only with a tile of the same kind (solid or air) and effect
         if len(reps) > 256:
-            plain_r = [k for k in reps[1:] if not self.tiles[k]["fx"] and not self.tiles[k]["anim"]
+            plain_r = [k for k in reps[1:] if self.tiles[k]["fx"] in (0, FX["grate"]) and not self.tiles[k]["anim"]
                        and not self.tiles[k]["shot"] and not self.tiles[k]["after"]]
             img = {k: np.concatenate([lab(self.charset[c]) for c in self.tilechars[k]]) for k in plain_r}
             usage = Counter(rep[k] for row in self.cells for k in row)
@@ -518,7 +526,8 @@ class Level:
                     if a in gone:
                         continue
                     for b in plain_r:
-                        if b is a or b in gone or self.tiles[a]["kind"] != self.tiles[b]["kind"]:
+                        if b is a or b in gone or self.tiles[a]["kind"] != self.tiles[b]["kind"] \
+                                or self.tiles[a]["fx"] != self.tiles[b]["fx"]:
                             continue
                         c = (usage[a] + 1) * np.sqrt(((img[a] - img[b]) ** 2).sum(axis=1)).sum()
                         if best is None or c < best[0]:
@@ -543,7 +552,7 @@ class Level:
         for y in range(H):
             for x in range(W):
                 t = self.tiles[self.cells[y][x]]
-                if t["fx"] or t["shot"] or t["after"]:
+                if t["fx"] not in (0, FX["grate"]) or t["shot"] or t["after"]:
                     dyn.add(y)
         for x, y, d, bgs, fl in self.flames:
             dyn.add(y)

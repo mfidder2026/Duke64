@@ -25,6 +25,12 @@
     } else .if (PAT == 13) {        // level 7, :GIVE=64 :TX=14 :TY=43: shoot the rocket, drop into the
         // key room, take the key, then walk back under the hole and jump out with the boots
         .byte 30,$ff, 250,$eb, 250,$eb, 33,$f7, 20,$fe, 20,$f6, 255,$ff, 255,$ff, 255,$ff
+    } else .if (PAT == 14) {        // level 8, :GIVE=192 :TX=14 :TY=48: jump against the grating
+        // (16-24,43), hang, along it to the right, let go of up, then up again: onto it
+        .byte 30,$ff, 25,$f6, 50,$fe, 20,$f7, 50,$ff, 10,$fe, 255,$ff, 255,$ff
+    } else .if (PAT == 15) {        // level 8, :GIVE=64 :TX=73 :TY=73: shoot the box (77,73), pick up
+        // the hooks, jump onto the belt (81-84,71), then up against the grating (78-89,67): he hangs
+        .byte 30,$ff, 10,$ef, 30,$ff, 40,$f7, 25,$f6, 20,$ff, 30,$fe, 60,$fe, 255,$ff, 255,$ff
     } else {                        // 5 and others: stand still
         .byte 255,$ff
     }
@@ -46,7 +52,7 @@
     }
 }
 // :GIVE=n  1 red, 2 green, 4 blue, 8 magenta key, 16 the access card,
-// 32 the robohand, 64 the jump boots
+// 32 the robohand, 64 the jump boots, 128 the grappling hooks
 .macro AutoGive() {
     .var g = cmdLineVars.containsKey("GIVE") ? cmdLineVars.get("GIVE").asNumber() : 0
     lda #g & 15
@@ -55,6 +61,8 @@
     sta cardOn
     lda #[g >> 5] & 1
     sta roboOn
+    lda #[g >> 7] & 1
+    sta hookOn
     .if ((g & 64) != 0) {
         lda #JUMPVB
         sta jumpV

@@ -42,6 +42,7 @@
 .const FX_BELTL     = 40
 .const FX_BELTR     = 41
 .const FX_ROCKET    = 42
+.const FX_GRATE     = 43
 .const LVLOAD    = $6000    // where a level file loads
 .const LVMAX     = $2000    // its largest size
 .const HEADSIZE  = 32

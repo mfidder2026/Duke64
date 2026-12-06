@@ -4,25 +4,26 @@
 //  Position in world pixels: px = left edge of the hitbox, py = its top
 //  (PW x PH). py also has 4 fraction bits (pyS = py*16 + fraction); the
 //  vertical speed vy is in 1/16 pixels per frame.
-//  Joystick: left/right run, up jumps (or climbs on a ladder), down
-//  climbs down a ladder. Fire is kept for shooting (step 3).
+//  Joystick: left/right run, up jumps, fire shoots. With the grappling
+//  hooks he hangs from a grating: up pulls him onto it, down lets go.
 // =====================================================================
 
 .const PW       = 10
 .const PH       = 20
 .const RUNSPD   = 2
-.const CLIMBSPD = 2
 .const GRAV     = 5
 .const MAXVY    = 96
 .const JUMPV    = -96           // about 3.5 tiles high
 .const JUMPVB   = -111          // with the jump boots: 4/3 as high (pc: 48 and 64 pixels)
 .const JUMPCUT  = -32           // up released early: a lower jump
+.const CLIMBN   = 9             // pulling himself up onto a grating: frames,
+.const CLIMBV   = 4             // and pixels a frame (his height and the grating's row)
+.errorif CLIMBN*CLIMBV != PH+16, "the pull-up must end with him on the grating"
 
 // tile kinds (solTab)
 .const S_NONE   = 0
 .const S_SOLID  = 1
 .const S_PLAT   = 2             // stand on it from above, pass from below
-.const S_LADDER = 3             // its top is a platform too
 
 // zero page
 .label pxL      = $30
@@ -33,7 +34,7 @@
 .label pyH      = $35
 .label vy       = $36
 .label onGnd    = $37
-.label climbing = $38
+.label hang     = $38           // hanging from a grating (the grappling hooks)
 .label face     = $39           // 0 right, F_LEFT left
 .label anim     = $3a
 .label frm      = $3b
@@ -81,7 +82,8 @@ playerInit: {
         lda #0
         sta vy
         sta onGnd
-        sta climbing
+        sta hang
+        sta climbT
         sta face
         sta anim
         sta pressed
@@ -145,16 +147,7 @@ standOn: {
         cmp #S_SOLID
         beq yes
         cmp #S_PLAT
-        beq yes
-        cmp #S_LADDER
         bne no
-        lda climbing            // the top of a ladder, unless he is climbing
-        bne no
-        dec ty
-        jsr kindAt
-        inc ty
-        cmp #S_LADDER
-        beq no
 yes:    sec
         rts
 no:     clc
@@ -350,8 +343,9 @@ sh:     lda kb4
 !:      stx kbJ
         rts
 }
-lsHeld: .byte LSLOCK
-jumpV:  .byte JUMPV             // the jump's speed (the boots make it JUMPVB)            // frames left SHIFT was down without a cursor key
+lsHeld: .byte LSLOCK            // frames left SHIFT was down without a cursor key
+jumpV:  .byte JUMPV             // the jump's speed (the boots make it JUMPVB)
+climbT: .byte 0                 // frames left of pulling himself up onto a grating
 
 // port A with one keyboard column low; a test build (-define KEYTEST)
 // reads kFake+column instead, which tools/keytest.py fills through the
@@ -385,14 +379,9 @@ playerUpdate: {
         sta newPress
         lda #0
         sta moved
-        lda climbing
+        lda climbT              // pulling himself up onto a grating: no walking
         beq walk
-        lda pressed             // left or right: let go of the ladder
-        and #J_LEFT|J_RIGHT
-        bne !+
-        jmp climb
-!:      lda #0
-        sta climbing
+        jmp pull
 walk:   lda pressed
         and #J_LEFT
         beq !+
@@ -407,25 +396,9 @@ walk:   lda pressed
         sta face
         lda #RUNSPD
         jsr moveX
-!:      // onto a ladder?
-        lda pressed
-        and #J_UP
+!:      lda hang                // hanging from a grating: no gravity
         beq !+
-        jsr centreCol
-        lda #PH/2
-        jsr kindCentre
-        cmp #S_LADDER
-        beq startClimb
-!:      lda pressed
-        and #J_DOWN
-        beq !+
-        lda onGnd
-        beq !+
-        jsr centreCol
-        lda #PH
-        jsr kindCentre
-        cmp #S_LADDER
-        beq startClimb
+        jmp hanging
 !:      // jump (not on a lift: there up makes it rise, actors.asm)
         lda newPress
         and #J_UP
@@ -451,33 +424,79 @@ walk:   lda pressed
         sta vy
 !:      jsr fall
         jmp animate
+}
 
-startClimb:
-        lda #1
-        sta climbing
+// ---------------------------------------------------------------------
+// The grappling hooks (pc: re-Duke player.js). A jump against a grating
+// with the hooks leaves him hanging from it (fall). Left/right move him
+// along it (playerUpdate did that already); without a grating over his
+// head he lets go. Down lets go. Up, pressed again, pulls him up onto
+// the grating if the two rows above it are free: CLIMBN frames of CLIMBV
+// pixels, then he stands on it (the pc: 3 steps of 16 pixels).
+hanging: {
         lda #0
         sta vy
         sta onGnd
-        lda tx                  // centre him on the ladder: column*16 + 3
-        sta pxL
-        lda #0
-        asl pxL
-        rol
-        asl pxL
-        rol
-        asl pxL
-        rol
-        asl pxL
-        rol
-        sta pxH
-        lda pxL
-        clc
-        adc #(16-PW)/2
-        sta pxL
-        bcc climb
-        inc pxH
-climb:  jsr climbMove
+        lda pressed
+        and #J_DOWN
+        bne off
+        jsr gripRow             // still a grating over his head? (ty = its row)
+        bcc off
+        lda newPress
+        and #J_UP
+        beq stay
+        dec ty                  // room above it: two free rows
+        jsr solidRow
+        bcs stay
+        dec ty
+        jsr solidRow
+        bcs stay
+        lda #CLIMBN
+        sta climbT
+off:    lda #0
+        sta hang
+stay:   jmp animate
+}
+
+pull: {
+        lda pyL
+        sec
+        sbc #CLIMBV
+        sta pyL
+        bcs !+
+        dec pyH
+!:      jsr syncPyS
+        dec climbT
         jmp animate
+}
+
+// C = a grating in the row over his head at either of his columns;
+// ty = that row (colA/colB: his columns)
+gripRow: {
+        jsr feetCols
+        lda #0
+        jsr rowAt
+        dec ty
+}
+// C = a grating in row ty at colA or colB
+grateRow: {
+        lda colA
+        sta tx
+        jsr grateAt
+        bcs !+
+        lda colB
+        sta tx
+        jmp grateAt
+!:      rts
+}
+// C = the tile at tx, ty is a grating
+grateAt: {
+        jsr kindAt
+        lda lvFx,x
+        cmp #FX_GRATE
+        beq !+
+        clc
+!:      rts
 }
 
 // ---------------------------------------------------------------------
@@ -661,7 +680,15 @@ rising: lda #0
         beq apply
         jsr solidRow
         bcc apply
-        lda tyO                 // head against the ceiling: top of the old row
+        lda hookOn              // a grating, and he has the hooks: he hangs from it
+        beq !+
+        jsr grateRow
+        bcc !+
+        lda #1
+        sta hang
+        lda #SFX_HIT
+        jsr sfx
+!:      lda tyO                 // head against the ceiling: top of the old row
         sta ty
         jsr rowTop
         lda wL
@@ -726,79 +753,12 @@ rowTop: {
 }
 
 // ---------------------------------------------------------------------
-// on a ladder: up and down, off at the top or onto the floor
-climbMove: {
-        jsr centreCol
-        lda pressed
-        and #J_UP
-        beq down
-        lda pyL
-        sec
-        sbc #CLIMBSPD
-        sta pyL
-        bcs !+
-        dec pyH
-!:      lda #PH-1               // the feet left the ladder: stand on its top
-        jsr kindCentre
-        cmp #S_LADDER
-        beq ok
-        inc ty
-        jsr rowTop
-        lda wL
-        sec
-        sbc #PH
-        sta pyL
-        lda wH
-        sbc #0
-        sta pyH
-        jmp off
-down:   lda pressed
-        and #J_DOWN
-        beq ok
-        lda pyL
-        clc
-        adc #CLIMBSPD
-        sta pyL
-        bcc !+
-        inc pyH
-!:      lda #PH-1               // the feet on the floor
-        jsr kindCentre
-        cmp #S_SOLID
-        bne !+
-        jsr rowTop
-        lda wL
-        sec
-        sbc #PH
-        sta pyL
-        lda wH
-        sbc #0
-        sta pyH
-        jmp off
-!:      cmp #S_LADDER           // below the ladder: let go
-        beq ok
-        lda #PH/2
-        jsr kindCentre
-        cmp #S_LADDER
-        beq ok
-        lda #0
-        sta climbing
-        jmp ok
-off:    lda #0
-        sta climbing
-ok:     jmp syncPyS
-}
-
-// ---------------------------------------------------------------------
 animate: {
-        lda climbing
+        lda hang                // hanging or pulling himself up
+        ora climbT
         beq !+
-        lda pyL
-        and #8
-        beq c1
-        lda #F_CLIMB+F_LEFT
-        sta frm
-        rts
-c1:     lda #F_CLIMB
+        lda #F_HANG
+        ora face
         sta frm
         rts
 !:      lda onGnd
@@ -948,7 +908,13 @@ spritePos: {
         clc
         adc #SPRDY
         sta sprY
-        lda dieT                // dead: gone
+        lda hang                // hanging: as on the pc, the top of his 32
+        beq !+                  // lines just under the grating
+        lda sprY
+        clc
+        adc #32-PH
+        sta sprY
+!:      lda dieT                // dead: gone
         bne off
         lda invT                // hurt: he blinks
         and #4

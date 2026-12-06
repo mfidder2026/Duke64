@@ -146,7 +146,8 @@ gevalideerd door eigen rendu van level 1: fabriek met schoorstenen, bruggen, deu
 - [x] Alle 12 pc-levels van diskette, in de volgorde van de pc, met de gang en de teksten
       ertussen (2026-12-02); uit te spelen: 1, gang, 3, 4, 5, 6, C. Zie "Alle levels van diskette".
 - [x] Level 7 uitspeelbaar (2026-12-05): de robohand, zijn gleuf en de rode balk. Zie "De robohand".
-- [ ] Levels 8 (grijphaken), 9, A en B (Dr. Proton) uitspeelbaar maken.
+- [x] Levels 8 en A uitspeelbaar (2026-12-06): de grijphaken. Zie "De grijphaken".
+- [ ] Levels 9 en B (Dr. Proton) uitspeelbaar maken.
 
 ### Valkuilen bij testen (gemeten 2026-11-30)
 - Zonder warp duurt het van-schijf-laden van de 51 KB-prg 10–25 s. Testen
@@ -546,8 +547,9 @@ voor test-bouwsels (AUTO, KEYTEST) met dezelfde diskette. Een andere diskette: `
     twee beelden: er zijn maar 28 spriteplekken voor vijanden.
 
 **Uitspeelbaar?** `tools/levelcheck.py <n>`. Die doet mee: deuren, kaart, krachtvelden,
-brug, liften, teleporters, raketten, de schoenen, en dozen tellen als hun inhoud. De
-schoenen van level 5 gelden voor de levels erna.
+brug, liften, teleporters, raketten, de schoenen, de robohand, de grijphaken, en dozen tellen
+als hun inhoud. De schoenen van level 5 gelden voor de levels erna, de robohand vanaf level 8 en
+de haken vanaf level 9.
 
 | Level (bestand) | Uitgang | Voorwerpen | Wat in de weg zit |
 |---|---|---|---|
@@ -558,13 +560,13 @@ schoenen van level 5 gelden voor de levels erna.
 | 5 | ja (schoenen) | 43 / 53 | |
 | 6 | ja (schoenen) | 198 / 198 | |
 | 7 | ja (schoenen) | 44 / 48 | (2026-12-05) de robohand legt de balk; zie "De robohand" |
-| 8 | **nee** | 56 / 84 | grijphaken (aan roosterplafonds hangen) zitten nog niet in de engine |
-| 9 | **nee** | 14 / 61 | niet uitgezocht |
-| A | **nee** | 6 / 42 | de balk ligt er nu, maar de weg blijft dicht; niet uitgezocht |
-| B | **nee** | 85 / 101 | Dr. Proton (eindbaas) zit nog niet in het spel |
+| 8 | ja (schoenen, haken) | 73 / 84 | (2026-12-06) zie "De grijphaken" |
+| 9 | **nee** | 14 / 61 | de groene sleutel (77,23) ligt bij de raketten bovenin; route niet uitgezocht |
+| A | ja (schoenen, haken) | 32 / 42 | (2026-12-06) de balk van de robohand en de haken |
+| B | **nee** | 86 / 101 | Dr. Proton (eindbaas) zit nog niet in het spel |
 | C | ja (schoenen) | 41 / 92 | |
 
-Na level 8 kom je dus nog niet verder. De controle speelt de sprongen van `player.asm`
+Na level 9 kom je dus nog niet verder. De controle speelt de sprongen van `player.asm`
 na. Wat ze niet nadoet, kan op de C64 anders uitvallen:
 - vijanden;
 - de wind van de ventilatoren;
@@ -588,10 +590,10 @@ na. Wat ze niet nadoet, kan op de C64 anders uitvallen:
   frame, en daar is in de VIC-bank geen 1 KB meer voor.
 
 **Nog niet gedaan:**
-- grijphaken (hangen en klimmen), de springrobot (2 x 3 tegels), helikopter, slang,
-  Dr. Proton, de wind van de ventilatoren, de gang-bonussen;
+- de springrobot (2 x 3 tegels), helikopter, slang, Dr. Proton, de wind van de ventilatoren,
+  de gang-bonussen;
 - het water spiegelt niet;
-- levels 9 en A uitzoeken: de uitgang is nog niet bereikbaar.
+- level 9 uitzoeken: de uitgang is nog niet bereikbaar.
 
 ## Level 7 uitgezocht, tools ook voor Windows (2026-12-02)
 
@@ -876,3 +878,55 @@ nagekeken op de pc.
 - `diskLoad` bewaart alleen nog $90-$cf, niet $90-$ff (`ZPSAVE`). Het spel gebruikt $90-$be,
   en $c6/$c7 zijn de toetsbuffer van de KERNAL. Dat scheelt 48 bytes.
 - Ruimte maken kan bijvoorbeeld bij de 18 uitgeschreven Shift-routines in `duke.asm`.
+
+## De grijphaken: level 8 (2026-12-06)
+
+Level 8 is hier bestand 8 (`WORLDAL8.DN1`); op het scherm heet het LEVEL 7.
+
+**Wat de pc doet** (re-Duke `player.js`, `physics.js`):
+- Een rooster is een muurtegel vanaf 0x2EE0, of tussen 0x1B80 en 0x1CA0. Ook de rode balk van de
+  robohand (0x2FE0) telt mee.
+- Springt Duke met de haken met zijn hoofd tegen een rooster, dan blijft hij eraan hangen. Het
+  is genoeg als één van de twee tegels boven hem een rooster is.
+- Hangend kan hij naar links en rechts. Is er geen rooster meer boven hem, dan laat hij los.
+- Omlaag laat los. Omhoog trekt hem in 3 stappen van 16 pixels op het rooster, als de twee
+  rijen erboven vrij zijn. Hangend kan hij schieten, maar niet springen.
+
+**Hier:**
+- `tools/pclevel.py` geeft roostertegels het effect `grate` (`FX_GRATE`, achteraan de lijst).
+  Roosters mogen alleen met roosters samengaan als een level meer dan 256 tegels heeft. Ze
+  tellen niet als tegels die tijdens het spel veranderen.
+- `player.asm`: `fall` laat Duke hangen (`hang`) als zijn hoofd tegen een rooster komt en hij
+  `hookOn` heeft. `hanging` doet de rest. Bij omhoog (opnieuw ingedrukt, want omhoog is ook
+  springen) trekt hij zich in 9 beelden van 4 pixels op (`pull`, `climbT`). Daarna staat hij
+  op het rooster. Bij een treffer blijft hij hangen.
+- De oude laddercode van de motor is eruit (Duke 1 heeft geen ladders). Dat scheelt 109 bytes
+  in het lage blok.
+- Frame 7 van Duke is nu de hangpose van de pc (MAN2, frame 8 en 4) in plaats van de
+  klimpose. Hangend zakt het poppetje 12 lijnen, zodat de haken net onder het rooster zitten,
+  zoals op de pc.
+- `tools/levelcheck.py` doet het na: hangen, erlangs, loslaten en erop klimmen. Vanaf level 9
+  heeft Duke de haken al.
+- Testbouw: `:GIVE=128` geeft de haken.
+
+**Getest in VICE** (level 8 zit in slot 12, dus `:START_LEVEL=12`):
+- `:PAT=14 :TX=14 :TY=48 :GIVE=192`: Duke springt tegen het rooster (16-24,43) en hangt eraan
+  (y 704, `hang` = 1). Hij schuift naar rechts (x 277 → 317). Met opnieuw omhoog staat hij
+  erop (y 668, `onGnd` = 1).
+- `:PAT=15 :TX=73 :TY=73 :GIVE=64`: met de echte haken. Ze zitten in een doos (77,73): Duke
+  schiet hem open en pakt ze (`hookOn` = 1). Hij springt op de band (81-84,71) en dan tegen het
+  rooster (78-89,67). Daar hangt hij (y 1088), ook nog nadat hij geraakt is.
+- flowtest en toetsentest: alles goed.
+
+**Wat het oplevert** (`tools/levelcheck.py`):
+- Level 8: de uitgang is te halen, 73 van 84 voorwerpen (zonder haken: geen uitgang, 56).
+- Level A: de uitgang is te halen, 32 van 42 voorwerpen. Daarvoor zijn de balk van de robohand
+  en de haken nodig.
+- Level B: 86 van 101; de uitgang zit nog achter Dr. Proton.
+- Level 9: nog altijd 14 van 61. De groene sleutel (77,23) ligt bovenin bij drie raketten, de
+  uitgang (80,45) achter groene deuren. Hoe je bovenin komt, is nog niet uitgezocht.
+- Levels 8 en A zijn niet helemaal in VICE uitgespeeld. Hun onderdelen (haken, balk, raketten,
+  sleutels en deuren) zijn wel elk getest.
+
+**Geheugen:** het lage blok loopt nu tot $3f3d (195 bytes vrij), het hoge blok nog steeds tot
+$cfc9 (54 bytes vrij).

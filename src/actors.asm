@@ -343,10 +343,8 @@ fire: {
         dec fireT
         rts
 !:      lda pressed
-        and #J_FIRE
+        and #J_FIRE             // (also while he hangs from a grating, as on the pc)
         beq no
-        lda climbing
-        bne no
         ldx #NB-1
 !:      lda bAct,x
         beq free
@@ -1741,9 +1739,8 @@ hurt: {
         sta invT
         lda #-48                // a small jump back
         sta vy
-        lda #0
+        lda #0                  // (hanging from a grating, he holds on)
         sta onGnd
-        sta climbing
         lda #SFX_HURT
         jsr sfx
         dec health

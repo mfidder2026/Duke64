@@ -18,7 +18,7 @@
 .const F_RUN    = 1
 .const F_JUMP   = 5
 .const F_FALL   = 6
-.const F_CLIMB  = 7
+.const F_HANG   = 7             // hanging from a grating (the grappling hooks)
 .const F_LEFT   = 8
 
 .macro Sprites() {
