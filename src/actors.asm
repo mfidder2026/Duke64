@@ -29,6 +29,8 @@
 .const E_FIRE   = 10            // fire monster (0x303c): walks, shots do nothing to it
 .const E_FWHEEL = 11            // flame wheel (0x300e): rolls, two hits
 .const E_PROTON = 12            // Dr. Proton (0x3043), level 11: charges, fires, swoops, flees
+.const E_JUMP   = 13            // jumping robot (0x300c): stands, fires, hops; two rows high on the
+                                // pc and three in the air: its sprite is twice as high
 .const MAXHP    = 8
 .const LIVES    = 3
 
@@ -48,6 +50,7 @@ nC8:    .fill 8, 0
 nMSB:   .byte 0
 nMC:    .byte 0
 nExp:   .byte 0
+nExpY:  .byte 0
 
 // copy the work sprites for the frame IRQ (calcRegs: with the IRQs off
 // when the frame IRQ is near)
@@ -74,6 +77,8 @@ spritesOut: {
         bpl !-
         lda spExp
         sta nExp
+        ora spExpY
+        sta nExpY
         rts
 }
 
@@ -94,8 +99,9 @@ spritesOut: {
         sta $d010
         lda nMC
         sta $d01c
-        lda nExp
+        lda nExpY
         sta $d017
+        lda nExp
         sta $d01d
 }
 
@@ -225,6 +231,7 @@ actorsInit: {
         sta dieT
         sta quit
         sta spExp
+        sta spExpY
         sta eRot
         sta prEsc
         sta prRise
@@ -254,6 +261,9 @@ ei:     lda eYL,x
         cpy #E_PROTON
         bne !+
         jsr protonInit
+!:      cpy #E_JUMP
+        bne !+
+        jsr jumpInit
 !:      dex
         bpl ei
         ldx #7
@@ -788,6 +798,8 @@ wn:     cpx enLo
         // the sprites: start at a turning place in the list
 assign: lda #3
         sta slot
+        lda #0
+        sta spExpY
         lda candN
         beq hide
         lda eRot
@@ -809,7 +821,16 @@ loop:   ldy k
         jsr enemyLook2
         ldx slot
         jsr placeSet
-        inc slot
+        ldy k                   // twice as high: Y expanded
+        ldx cand,y
+        ldy eT,x
+        lda eTall,y
+        beq !+
+        ldx slot
+        lda spExpY
+        ora bitT,x
+        sta spExpY
+!:      inc slot
         lda slot
         cmp #7
         beq hide
@@ -829,6 +850,8 @@ hide:   ldx slot
         inx
         bne !-
 !:      inc eRot
+        lda #203                // (enemyLook: lower for the tall ones)
+        sta pMax
         rts
 k:      .byte 0
 kc:     .byte 0
@@ -922,6 +945,11 @@ enemyLook: {
         lda eYH,x
         sbc #0
         sta aYH
+        lda #203                // a sprite twice as high ends 21 lines lower:
+        ldx eTall,y             // it may not reach into the HUD
+        beq !+
+        lda #182
+!:      sta pMax
         rts
 }
 // the rest of enemyLook: colour and frame of enemy X
@@ -943,7 +971,12 @@ enemyLook2: {
         ldy eT,x
         lda eAnim,y
         beq set                 // 0: four frames in a row
-        cmp #4
+        cmp #5
+        bne !+
+        lda eK,x                // 5: the frame its move chose
+        sta lkF
+        jmp set
+!:      cmp #4
         bne !+
         lda lkF                 // 4: two in a row
         and #1
@@ -1273,6 +1306,291 @@ fsDY:   .byte 0
 
 noMove: rts
 
+// eD of enemy X: 1 if Duke is left of its middle, else 0 (both users are
+// 24 pixels wide)
+faceDuke: {
+        lda eXL,x
+        clc
+        adc #(24-PW)/2
+        sta wL
+        lda eXH,x
+        adc #0
+        sta wH
+        lda pxL
+        cmp wL
+        lda pxH
+        sbc wH
+        lda #0
+        bcs !+
+        lda #1
+!:      sta eD,x
+        rts
+}
+.errorif EN_PROTON_W != 24 || EN_JUMP_W != 24, "faceDuke: 24 wide"
+.errorif EN_JUMP_H > 48 || EN_JUMP_H < 8, "jumpMove: its head 48 over its feet, a wall 8 over them"
+
+// ---------------------------------------------------------------------
+// the jumping robot (pc 0x300c, re-Duke behaviour.js); a pc frame is STEP
+// of ours. eV counts the frames: on the ground it faces Duke and counts
+// (no floor: it falls 4 pixels a frame, pc a row a pc frame); at 12 pc
+// frames it fires, at 24 it hops: 13 pc frames up along jumpT (62 pixels)
+// and toward Duke along jumpDX (64), unless a wall is ahead; a ceiling
+// ends the hop. Then it falls back. eK: its frame (left: 0 standing, 1
+// firing, 2 in the air; 3-5 the same to the right). 3 hits, 2000 points.
+.const JFIRE = 12*STEP
+.const JGO   = 24*STEP
+.const JEND  = JGO+13*STEP
+jumpMove: {
+        lda eV,x
+        cmp #JGO
+        bcc ground
+        jmp air
+ground: lda eXL,x               // the floor under its feet, in the middle
+        clc
+        adc #EN_JUMP_W/2
+        sta wL
+        lda eXH,x
+        adc #0
+        sta wH
+        jsr cellOf
+        sta tx
+        ldx eI
+        lda eYL,x
+        clc
+        adc #EN_JUMP_H
+        sta wL
+        lda eYH,x
+        adc #0
+        sta wH
+        jsr cellOf
+        sta ty
+        jsr kindAt
+        ldx eI
+        cmp #S_SOLID
+        beq land
+        lda eYL,x               // no floor: it falls
+        clc
+        adc #4
+        sta eYL,x
+        bcc !+
+        inc eYH,x
+!:      jsr faceDuke
+        lda #2
+        jmp look
+land:   jsr snap                // feet on the floor row's top
+        jsr faceDuke
+        lda eV,x
+        cmp #JFIRE
+        bne !+
+        lda #EN_JUMP_H-14       // its gun, 14 pixels over its feet
+        jsr fireShotY
+        ldx eI
+!:      inc eV,x
+        lda eV,x
+        cmp #JGO
+        bne !+
+        lda eYL,x               // the hop starts here
+        sta eBY,x
+        lda eYH,x
+        sta eBYH,x
+!:      lda eV,x                // the firing frame for a pc frame
+        sec
+        sbc #JFIRE+1
+        cmp #STEP
+        lda #1
+        bcc !+
+        lda #0
+!:      jmp look
+
+air:    lda eYL,x               // a ceiling at its head (feet - 48): the hop ends
+        sec
+        sbc #48-EN_JUMP_H
+        sta wL
+        lda eYH,x
+        sbc #0
+        sta wH
+        bmi stop
+        jsr midCell
+        jsr kindAt
+        ldx eI
+        cmp #S_SOLID
+        bne go
+stop:   lda eYL,x               // feet up to a row's top, on the ground again
+        clc
+        adc #EN_JUMP_H
+        and #$f0
+        sec
+        sbc #EN_JUMP_H
+        sta wL
+        lda eYL,x
+        cmp wL
+        lda wL
+        sta eYL,x
+        bcs !+
+        dec eYH,x
+!:      lda #0
+        sta eV,x
+        lda #2
+        jmp look
+go:     lda eV,x                // across: the pc step's DX, unless a wall is ahead
+        sec
+        sbc #JGO
+        sta tmp
+        lsr
+        lsr
+        tay
+        lda jumpDX,y
+        beq yy
+        sta cnt                 // the wall test: where its edge gets to
+        lda eD,x
+        bne lf
+        lda cnt                 // right: x + W - 1 + the step
+        clc
+        adc #EN_JUMP_W-1
+        adc eXL,x
+        sta wL
+        lda eXH,x
+        adc #0
+        sta wH
+        jmp wall
+lf:     lda eXL,x
+        sec
+        sbc cnt
+        sta wL
+        lda eXH,x
+        sbc #0
+        sta wH
+wall:   jsr feet8
+        jsr kindAt
+        ldx eI
+        cmp #S_SOLID
+        beq yy
+        lda eD,x
+        bne l2
+        lda eXL,x
+        clc
+        adc cnt
+        sta eXL,x
+        bcc yy
+        inc eXH,x
+        bcs yy
+l2:     lda eXL,x
+        sec
+        sbc cnt
+        sta eXL,x
+        bcs yy
+        dec eXH,x
+yy:     ldy tmp                 // up: where the hop is
+        lda eBY,x
+        sec
+        sbc jumpT,y
+        sta eYL,x
+        lda eBYH,x
+        sbc #0
+        sta eYH,x
+        inc eV,x
+        lda eV,x
+        cmp #JEND
+        bcc !+
+        lda #0                  // the hop is over: it falls to the floor
+        sta eV,x
+!:      lda #2
+look:   ldy eD,x                // its frame: A + 3 to the right
+        bne !+
+        clc
+        adc #3
+!:      sta eK,x
+        rts
+
+// tx = the column of x in wL/wH... (the middle of the robot), ty = the
+// row of the y in wL/wH
+midCell:
+        lda wL
+        pha
+        lda wH
+        pha
+        lda eXL,x
+        clc
+        adc #EN_JUMP_W/2
+        sta wL
+        lda eXH,x
+        adc #0
+        sta wH
+        jsr cellOf
+        sta tx
+        pla
+        sta wH
+        pla
+        sta wL
+        jsr cellOf
+        sta ty
+        rts
+// tx = the column of wL/wH, ty = the row 8 pixels over its feet
+feet8:  jsr cellOf
+        sta tx
+        ldx eI
+        lda eYL,x
+        clc
+        adc #EN_JUMP_H-8
+        sta wL
+        lda eYH,x
+        adc #0
+        sta wH
+        jsr cellOf
+        sta ty
+        rts
+// its feet to the top of row ty (the floor under them)
+snap:   lda #0
+        sta wH
+        lda ty
+        asl
+        rol wH
+        asl
+        rol wH
+        asl
+        rol wH
+        asl
+        rol wH
+        sec
+        sbc #EN_JUMP_H
+        sta eYL,x
+        lda wH
+        sbc #0
+        sta eYH,x
+        rts
+}
+// per pc step of the hop: pixels across in each of our frames (pc ds:0x698:
+// 1, 2, 0, 1, 0, ... in 8 pixels a pc frame)
+jumpDX: .byte 2, 4, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0
+// how far up it is, per frame of ours (pc: 256, 128, 64, 32, 16, 8, 4, 2,
+// 1, -1, -2, -4, -8 in 1/8 pixels, one a pc frame)
+.var jpDY = List().add(256, 128, 64, 32, 16, 8, 4, 2, 1, -1, -2, -4, -8)
+.var jpAt = List().add(0)
+.for (var i=0; i<13; i++) .eval jpAt.add(jpAt.get(i) + jpDY.get(i))
+jumpT:
+.for (var f=1; f<=13*STEP; f++) {
+    .var k = floor((f-1)/STEP)
+    .var a = jpAt.get(k)
+    .var b = jpAt.get(k+1)
+    .byte round((a + (b-a)*(mod(f-1,STEP)+1)/STEP)/8)
+}
+
+// a level with jumping robots: their frames to JUMPSPR (map row slots the
+// level leaves free, tools/pclevel.py)
+jumpInit: {
+        ldy #0
+!:      lda jumpSpr,y
+        sta JUMPSPR,y
+        lda jumpSpr+128,y
+        sta JUMPSPR+128,y
+        lda jumpSpr+256,y
+        sta JUMPSPR+256,y
+        iny
+        bpl !-
+        rts
+}
+.errorif EN_JUMPFRAMES != 6, "jumpInit copies 6 frames"     // (jumpSpr: duke.asm)
+
 // ---------------------------------------------------------------------
 // Dr. Proton (pc 0x3043, re-Duke behaviour.js) on his hover craft; a pc
 // frame is STEP of ours. He charges, facing Duke: halfway he fires once
@@ -1320,21 +1638,7 @@ no:     rts
 
 fight:  lda prS
         bne swoop
-        lda eXL,x               // charge: he faces Duke (eD 1: Duke is left)
-        clc
-        adc #(EN_PROTON_W-PW)/2
-        sta wL
-        lda eXH,x
-        adc #0
-        sta wH
-        lda pxL
-        cmp wL
-        lda pxH
-        sbc wH
-        lda #0
-        bcs !+
-        lda #1
-!:      sta eD,x
+        jsr faceDuke            // charge: he faces Duke
         inc prT
         ldy prG
         lda prT
@@ -2133,45 +2437,50 @@ hudDstH: .fill 48, >(HUDSPR + floor(mod(i,24)/3)*64 + mod(mod(i,24),3) + (i<24 ?
 // per enemy type: 0 none, 1 robot, 2 wheeled robot, 3 crawler (wall left),
 // 4 crawler (wall right), 5 bouncing bomb, 6 shot, 7 floating robot,
 // 8 spiky bomb, 9 rabbit, 10 fire monster, 11 flame wheel, 12 Dr. Proton
-// (his points: 100000 when he is gone, gameFlow). The hitbox in
+// (his points: 100000 when he is gone, gameFlow), 13 jumping robot. The hitbox in
 // the sprite (src/gen/enemies.asm), colour, first frame, how the frames
 // go (enemyLook), hits, points (re-Duke), speed, how it moves.
 eW:     .byte 0, EN_ROBOT_W, EN_WHEEL_W, EN_CRAWLL_W, EN_CRAWLR_W, EN_BOMB_W, EN_SHOT_W
-        .byte EN_FLOAT_W, EN_BOMB_W, EN_RABBIT_W, EN_FIRE_W, EN_FWHEEL_W, EN_PROTON_W
+        .byte EN_FLOAT_W, EN_BOMB_W, EN_RABBIT_W, EN_FIRE_W, EN_FWHEEL_W, EN_PROTON_W, EN_JUMP_W
 eH:     .byte 0, EN_ROBOT_H, EN_WHEEL_H, EN_CRAWLL_H, EN_CRAWLR_H, EN_BOMB_H, EN_SHOT_H
-        .byte EN_FLOAT_H, EN_BOMB_H, EN_RABBIT_H, EN_FIRE_H, EN_FWHEEL_H, EN_PROTON_H
+        .byte EN_FLOAT_H, EN_BOMB_H, EN_RABBIT_H, EN_FIRE_H, EN_FWHEEL_H, EN_PROTON_H, EN_JUMP_H
 eOX:    .byte 0, EN_ROBOT_OX, EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, EN_SHOT_OX
-        .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, EN_FWHEEL_OX, EN_PROTON_OX
+        .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, EN_FWHEEL_OX, EN_PROTON_OX, EN_JUMP_OX
 eOY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, EN_SHOT_OY
-        .byte EN_FLOAT_OY, EN_BOMB_OY, EN_RABBIT_OY, EN_FIRE_OY, EN_FWHEEL_OY, EN_PROTON_OY
+        .byte EN_FLOAT_OY, EN_BOMB_OY, EN_RABBIT_OY, EN_FIRE_OY, EN_FWHEEL_OY, EN_PROTON_OY, EN_JUMP_OY
 eCol:   .byte 0, EN_ROBOT_COL, EN_WHEEL_COL, EN_CRAWLL_COL, EN_CRAWLR_COL, EN_BOMB_COL, EN_SHOT_COL
         .byte EN_FLOAT_COL, EN_BOMB_COL, EN_RABBIT_COL, EN_FIRE_COL, EN_FWHEEL_COL, EN_PROTON_COL
+        .byte EN_JUMP_COL
 eFrm:   .byte 0, SPRPTR+F_EN+EN_F_ROBOT, SPRPTR+F_EN+EN_F_WHEEL, SPRPTR+F_EN+EN_F_CRAWLL
         .byte SPRPTR+F_EN+EN_F_CRAWLR, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_SHOT
         .byte SPRPTR+F_EN+EN_F_FLOAT, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_RABBIT
-        .byte SPRPTR+F_EN+EN_F_FIRE, SPRPTR+F_EN+EN_F_FWHEEL, BOSSPTR
+        .byte SPRPTR+F_EN+EN_F_FIRE, SPRPTR+F_EN+EN_F_FWHEEL, BOSSPTR, JUMPPTR
 // enemyLook: 0 four in a row, 1 two per direction, 2 four (backwards going
-// down), 3 one, 4 two in a row
-eAnim:  .byte 0, 0, 1, 2, 2, 3, 4, 4, 3, 4, 4, 4, 1
-eMaxHP: .byte 0, 1, 2, 1, 1, 255, 1, 1, 255, 1, 255, 2, 10
-eTough: .byte 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0    // a shot does nothing to it
-eFast:  .byte 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0    // robotMove: the fast pace
-ptsLo:  .byte 0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
-ptsHi:  .byte 0, $01, $25, $01, $01, $00, $00, $02, $00, $02, $00, $50, $00
+// down), 3 one, 4 two in a row, 5 the frame its move chose (eK)
+eAnim:  .byte 0, 0, 1, 2, 2, 3, 4, 4, 3, 4, 4, 4, 1, 5
+eMaxHP: .byte 0, 1, 2, 1, 1, 255, 1, 1, 255, 1, 255, 2, 10, 3
+eTough: .byte 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0    // a shot does nothing to it
+eFast:  .byte 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0    // robotMove: the fast pace
+eTall:  .byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1    // its sprite twice as high
+ptsLo:  .byte 0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+ptsHi:  .byte 0, $01, $25, $01, $01, $00, $00, $02, $00, $02, $00, $50, $00, $20
 moveLo: .byte <noMove, <robotMove, <robotMove, <crawlMove, <crawlMove, <bombMove, <shotMove
-        .byte <floatMove, <noMove, <robotMove, <robotMove, <robotMove, <protonMove
+        .byte <floatMove, <noMove, <robotMove, <robotMove, <robotMove, <protonMove, <jumpMove
 moveHi: .byte >noMove, >robotMove, >robotMove, >crawlMove, >crawlMove, >bombMove, >shotMove
-        .byte >floatMove, >noMove, >robotMove, >robotMove, >robotMove, >protonMove
+        .byte >floatMove, >noMove, >robotMove, >robotMove, >robotMove, >protonMove, >jumpMove
 // where the hitbox starts in the pc cell the enemy stands in (levelLoad):
 // the sprite in the cell's top left corner; the wheeled robot, the flame
-// wheel and Dr. Proton (32 pixels on the pc, 24 here) 4 pixels in; the
-// ones of two rows (21 sprite lines for 32 pc lines) 11 lower: they stand
-// on the floor (Dr. Proton: his craft at the bottom of his two rows)
+// wheel, Dr. Proton and the jumping robot (32 pixels on the pc, 24 here)
+// 4 pixels in; the ones of two rows (21 sprite lines for 32 pc lines) 11
+// lower: they stand on the floor (Dr. Proton: his craft at the bottom of
+// his two rows). The jumping robot's feet: the bottom of its cell
 eSX:    .byte 0, EN_ROBOT_OX, 4+EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, 0
         .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, 4+EN_FWHEEL_OX, 4+EN_PROTON_OX
+        .byte 4+EN_JUMP_OX
 eSY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, 0
         .byte EN_FLOAT_OY, EN_BOMB_OY, 11+EN_RABBIT_OY, 11+EN_FIRE_OY, 11+EN_FWHEEL_OY, 11+EN_PROTON_OY
-.errorif E_PROTON != 12, "the per-type tables have 13 entries"
+        .byte 32-EN_JUMP_H
+.errorif E_JUMP != 13, "the per-type tables have 14 entries"
 
 bAct:   .fill NB, 0
 bXL:    .fill NB, 0
@@ -2191,6 +2500,7 @@ eV:     .fill NE, 0                 // the bomb: where it is in its bounce
 eHP:    .fill NE, 0
 eA:     .fill NE, 0
 eF:     .fill NE, 0
+eK:     .fill NE, 0                 // eAnim 5: the frame (the jumping robot)
 boomXL: .byte 0
 boomXH: .byte 0
 boomYL: .byte 0

@@ -45,6 +45,9 @@
         // in Dr. Proton's arena, jumping and firing to the right while he swoops past
         .byte 30,$ff
         .for (var k=0; k<60; k++) .byte 8,$ee, 40,$ef
+    } else .if (PAT == 20) {        // level 1, :TX=69 :TY=70: stand and keep firing to the right at
+        // the jumping robot (75,67); three hits: 2000 points
+        .byte 30,$ff, 250,$ef, 250,$ef, 250,$ef, 255,$ff
     } else {                        // 5 and others: stand still
         .byte 255,$ff
     }

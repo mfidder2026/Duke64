@@ -61,6 +61,7 @@
 .for (var a=HIROWS; a<$ff80; a=a+$80) .eval rowSlots.add(a)
 .for (var a=$7800; a<$8000; a=a+$80) .eval rowSlots.add(a)
 .errorif rowSlots.get(rowSlots.size()-2) != $7f00, "BOSSSPR: the last two map row slots"
+.errorif rowSlots.get(rowSlots.size()-5) != $7d80, "JUMPSPR: the three slots before BOSSSPR"
 
 // zero page
 .label camXL    = $10           // camera in pixels
@@ -101,6 +102,8 @@
 .const JEANSPTR = (JEANS-$4000)/64
 .label BOSSSPR  = $7f00         // Dr. Proton's 4 frames (protonInit), in the last
 .const BOSSPTR  = (BOSSSPR-$4000)/64    // two map row slots (tools/pclevel.py)
+.label JUMPSPR  = $7d80         // the jumping robot's 6 frames (jumpInit), in the
+.const JUMPPTR  = (JUMPSPR-$4000)/64    // three slots before them
 .const BANKFIX  = $6000         // end of what the VIC bank holds from the load
 
 // test builds (-define MARKS): progress markers in the tape buffer at $0348
@@ -1274,6 +1277,7 @@ eSl:    .fill NE, 0             // actors.asm: frames an enemy far away is not l
 #import "screens.asm"
 #import "sound.asm"
 #import "colour.asm"
+jumpSpr: JumpFrames()           // the jumping robot's frames (actors.asm jumpInit)
 .errorif * > $d000, "code and data run into the I/O area: $" + toHexString(*)
 .errorif LVTAB + TABSIZE > HIROWS, "LVTAB runs into the map rows at HIROWS"
 

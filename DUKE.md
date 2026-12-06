@@ -594,8 +594,8 @@ uitvallen:
   frame, en daar is in de VIC-bank geen 1 KB meer voor.
 
 **Nog niet gedaan:**
-- de springrobot (2 x 3 tegels), helikopter, slang, de wind van de ventilatoren,
-  de gang-bonussen;
+- helikopter, slang, de wind van de ventilatoren, de gang-bonussen (de springrobot: zie
+  "De springrobot");
 - het water spiegelt niet;
 
 ## Level 7 uitgezocht, tools ook voor Windows (2026-12-02)
@@ -1104,3 +1104,64 @@ ACME-bord):
 Level B is niet helemaal in VICE uitgespeeld (vanaf de start). Wel getest: het gevecht met
 Dr. Proton en zijn vlucht tot het einde.
 
+## De springrobot (2026-12-06)
+
+De springrobot (0x300C) zit in 11 van de 12 kaarten: in level 9 en B elk 9 keer. Hij is 2 x 3
+tegels, 32 x 48 px, en paste daarom niet in een sprite. Hij stond tot nu toe op de lijst van
+weggelaten acteurs.
+
+**Wat de pc doet** (re-Duke `behaviour.js` 0x300c; een pc-beeld is 4 van onze beelden):
+- Op de grond telt hij van 1 tot 25, een tel per pc-beeld, en kijkt hij naar Duke. Is er geen
+  vloer, dan valt hij 16 px per pc-beeld.
+- Bij 13 schiet hij één keer, naar de kant waar Duke is. Het schietbeeld staat er één pc-beeld.
+- Bij 25 springt hij, 13 pc-beelden lang:
+  - opzij 1, 2, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 keer 8 px (64 px), niet door een muur;
+  - omhoog 256, 128, 64, 32, 16, 8, 4, 2, 1, -1, -2, -4, -8 in 1/8 px (62 px). Het meeste
+    stijgen zit in de eerste twee pc-beelden.
+  - Stoot zijn kop (48 px boven zijn voeten) tegen een vaste tegel, dan stopt de sprong. Hij
+    gaat dan op het raster staan en begint weer bij 1.
+- Daarna valt hij terug. 3 treffers, 2000 punten.
+- Beelden in ANIM0: naar links staan, schieten en in de lucht (10-21), dan hetzelfde naar
+  rechts (22-33). Bij staan en schieten is de bovenste rij leeg.
+
+**Hier:**
+- `tools/enemies_c64.py`: de 6 beelden van 2 x 3 tegels, 32 x 48 tot 24 x 21 samengeperst, in
+  `JumpFrames()`. Op het scherm is de sprite twee keer zo hoog (`$d017`, 42 lijnen). De hitbox
+  komt alleen uit de beelden op de grond: 24 x 24 lijnen, onderaan.
+- Bij de vijandsprites is geen plek. `jumpInit` kopieert de beelden daarom naar `JUMPSPR`
+  ($7d80), de drie rij-plekken voor `BOSSSPR`. `tools/pclevel.py` meldt het als een level met
+  springrobots meer dan 91 rij-plekken nodig heeft. Nu gebruiken levels 6, 7 en C er het meest:
+  91.
+- De beelden zelf (384 bytes) staan in het blok vanaf $8000, want het lage blok liep over in een
+  AUTO-bouw. Het lage blok loopt nu tot $3e55 (427 bytes vrij), het hoge tot $cf71 (142 bytes
+  vrij).
+- `actors.asm`: vijandsoort `E_JUMP` (13), met `jumpMove`. `eV` telt de beelden:
+  - op de grond: `faceDuke`, schieten bij 12 pc-beelden (`fireShotY`, 14 px boven zijn voeten,
+    bij het geweer in de sprite), springen bij 24;
+  - de sprong: `jumpDX` (2 of 4 px per beeld) en `jumpT`, de hoogtetabel van de pc verdeeld over
+    4 beelden, net als `swoopT` bij Dr. Proton;
+  - `eK` is het beeld dat `jumpMove` kiest (`eAnim` 5);
+  - `eTall` zet de Y-vergroting voor zijn sprite aan (`spExpY`, naast `spExp` voor de grote
+    explosie). `pMax` is dan 182, net als bij de grote explosie.
+- `faceDuke` is nu een gedeelde routine voor Dr. Proton en de springrobot.
+- Te veel vijanden in een level (levels 6 en 7): `tools/pclevel.py` houdt nu alle springrobots en
+  Dr. Proton, en laat alleen van de rest gelijk verdeeld weg. Eerst viel de enige springrobot van
+  level 6 weg.
+
+**Fout onderweg:** de plafondtest deed `adc #EN_JUMP_H-48`. Dat is -24, als byte 232, en de
+carry ging naar de hoge byte. Hij keek dus 232 px onder zijn kop in plaats van 24 erboven, en
+stopte de sprong als daar een vloer lag. Nu `sbc #48-EN_JUMP_H`.
+
+**Anders dan de pc:** hij is 24 px breed in plaats van 32, en 42 lijnen hoog in plaats van 48.
+De muurtest kijkt naar waar zijn rand na de stap komt, 8 px boven zijn voeten.
+
+**Getest in VICE** (level 1, de robot op (75,67)):
+- `:PAT=5 :TX=62 :TY=70`: hij valt naar de vloer (y 1112, voeten op rij 71) en schiet bij 48
+  beelden. Bij 96 springt hij 64 px naar links en 64 omhoog, en landt op het platform op rij 68.
+  Daar stopt een plafond (rij 62) zijn sprong, en hij valt terug. Daarna springt hij steeds over
+  Duke heen en draait zich om (beelden 0-5 kloppen met de kant). Duke verliest gezondheid door
+  de schoten.
+- `:PAT=20 :TX=69 :TY=70` (nieuw): Duke blijft naar rechts schieten. 3 treffers, de robot is weg,
+  de score gaat van 100 naar 2100.
+- `:PAT=19` (Dr. Proton, level B heeft nu ook 9 springrobots): 10 → 1, de vlucht, `quit` 3.
+- flowtest en toetsentest: alles goed.

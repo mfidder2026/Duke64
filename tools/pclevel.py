@@ -162,11 +162,13 @@ LOOSE = {0x3050: "football", 0x3051: "turkey", 0x3052: "soda", 0x3053: "floppy",
          0x3055: "flag", 0x3056: "radio", 0x3044: "keyR", 0x3045: "keyG", 0x3046: "keyB", 0x3047: "keyM"}
 # enemies: the E_ types of src/actors.asm; the others are not in the engine yet and are left out
 ENEMY = {0x3010: 1, 0x300D: 2, 0x3016: 3, 0x3017: 4, 0x3031: 5,
-         0x300B: 7, 0x3057: 8, 0x303B: 9, 0x303C: 10, 0x300E: 11, 0x3043: 12}
-ENEMY_DY = {7: -1, 9: -1, 10: -1, 11: -1, 12: -1}     # two rows high: the sprite starts a row up
+         0x300B: 7, 0x3057: 8, 0x303B: 9, 0x303C: 10, 0x300E: 11, 0x3043: 12, 0x300C: 13}
+# two rows high: the sprite starts a row up (the jumping robot, three rows: its feet at the bottom
+# of its pc cell, actors.asm eSY)
+ENEMY_DY = {7: -1, 9: -1, 10: -1, 11: -1, 12: -1, 13: -1}
 PROTON = 12                     # Dr. Proton: his frames take the last two map row slots (BOSSSPR)
-LEFT_OUT = {0x300C: "springrobot (2 x 3 tegels: te groot voor een sprite)",
-            0x3001: "lift",
+JUMPER = 13                     # the jumping robot: its frames take the three slots before (JUMPSPR)
+LEFT_OUT = {0x3001: "lift",
             0x3019: "instortende brug (vaste planken)", 0x302A: "ACME-bord (staat stil)",
             0x3025: "bruine punten (onschadelijk)"}
 
@@ -593,8 +595,11 @@ class Level:
         T = [self.tiles[k] for k in self.order]
         nt = len(T)
         en = sorted(self.enemies, key=lambda e: e[1])  # by x: the engine looks at a window of them
-        if len(en) > MAXEN:                             # too many: keep an even spread
-            keep = {round(i * len(en) / MAXEN) for i in range(MAXEN)}
+        if len(en) > MAXEN:                             # too many: keep an even spread, but
+            must = [i for i, e in enumerate(en) if e[0] in (PROTON, JUMPER)]    # all the big ones
+            rest = [i for i in range(len(en)) if i not in must]
+            k = MAXEN - len(must)
+            keep = set(must) | {rest[round(j * len(rest) / k)] for j in range(k)}
             self.left_out["vijanden boven de %d (gelijk verdeeld weggelaten)" % MAXEN] += len(en) - len(keep)
             en = [e for i, e in enumerate(en) if i in keep]
         rows = {y for y in range(H) for x in range(W) if self.tiles[self.cells[y][x]]["fx"] == FX["bridge"]}
@@ -605,6 +610,8 @@ class Level:
             problems.append("%d rijen, er zijn %d plekken" % (len(stored) + 1, NROWSLOTS))
         if any(e[0] == PROTON for e in en) and len(stored) + 1 > NROWSLOTS - 2:
             problems.append("%d rijen: met Dr. Proton zijn er %d plekken" % (len(stored) + 1, NROWSLOTS - 2))
+        if any(e[0] == JUMPER for e in en) and len(stored) + 1 > NROWSLOTS - 5:
+            problems.append("%d rijen: met springrobots zijn er %d plekken" % (len(stored) + 1, NROWSLOTS - 5))
         if len(self.slots) > MAXSLOT:
             problems.append("%d bewegende tekens, hoogstens %d" % (len(self.slots), MAXSLOT))
 

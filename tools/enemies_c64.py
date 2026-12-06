@@ -11,8 +11,11 @@ Twee pc-pixels naast elkaar worden één multicolor-pixel. De wielrobot is op de
 32 pixels breed; hij wordt tot 24 pixels versmald.
 Per soort komt er een hitbox uit (de omtrek van alle beelden): EN_x_OX/OY/W/H, in pixels
 binnen de sprite. Gegevens over de vijanden: re-Duke (src/data/actorinfo.js, actors.js).
-Dr. Proton (BOSS, ANIM5) staat apart in BossFrames(): zijn vier beelden kopieert de motor pas
-in een level met hem naar BOSSSPR (src/duke.asm), want bij de andere vijanden is geen plek.
+Dr. Proton (ANIM5) en de springrobot (ANIM0) staan apart, in BossFrames() en JumpFrames(): hun
+beelden kopieert de motor pas in een level met hen naar BOSSSPR en JUMPSPR (src/duke.asm), want
+bij de andere vijanden is geen plek. De springrobot is 2 x 3 tegels: zijn sprite wordt in de
+hoogte verdubbeld (EN_JUMP_OY/H tellen in lijnen op het scherm), zijn hitbox is die van de
+staande beelden (de onderste twee rijen, zoals de treffers op de pc).
 """
 import os
 import sys
@@ -48,6 +51,16 @@ BOSS = ("PROTON", [["/", [("ANIM5", 36), ("ANIM5", 37)], [("ANIM5", 38 + 2 * k),
                    for k in (0, 1)] +
                   [["/", [("ANIM5", 30), ("ANIM5", 31)], [("ANIM5", 32 + 2 * k), ("ANIM5", 33 + 2 * k)]]
                    for k in (0, 1)])
+# the jumping robot, 2 x 3 tiles (re-Duke actorinfo.js JUMP_ROBOT_FRAMES, DS:0x650): facing left
+# standing, firing, in the air; then the same facing right. None: no tile there
+JUMP_T = [[None, None, 10, 11, 12, 13], [None, None, 10, 11, 14, 15], [16, 17, 18, 19, 20, 21],
+          [None, None, 22, 23, 24, 25], [None, None, 22, 23, 26, 27], [28, 29, 30, 31, 32, 33]]
+JUMP = ("JUMP", [["/"] + [[("ANIM0", t[2 * r]) if t[2 * r] is not None else None,
+                           ("ANIM0", t[2 * r + 1]) if t[2 * r + 1] is not None else None] for r in range(3)]
+                 for t in JUMP_T])
+JUMP_HIT = (0, 1, 3, 4)             # the frames on the ground: the hitbox
+# apart: name -> (macro, its frames are shown twice as high)
+APART = {"PROTON": ("BossFrames", False), "JUMP": ("JumpFrames", True)}
 
 
 def frame_px(tiles):
@@ -58,7 +71,11 @@ def frame_px(tiles):
     for band in bands:
         for y in range(16):
             row = []
-            for f, i in band:
+            for t in band:
+                if t is None:
+                    row += [None] * 16
+                    continue
+                f, i = t
                 px, mk = pclevel.TILES[pclevel.BASE[f] + i]
                 row += [pclevel.EGA2C64[px[y * 16 + x]] if mk[y * 16 + x] else None for x in range(16)]
             rows.append(row)
@@ -90,23 +107,26 @@ def encode(rows, own):
 def main():
     asm = ["// made by tools/enemies_c64.py from ANIM0/1/2/4/5.DN1 - do not edit"]
     frames_asm = []
-    boss_asm = []
+    apart_asm = {n: [] for n in APART}
     preview = []
     first = 0
-    for name, frames in TYPES + [BOSS]:
-        boss = (name, frames) == BOSS
+    for name, frames in TYPES + [BOSS, JUMP]:
+        boss = name in APART
+        tall = boss and APART[name][1]
         pcs = [frame_px(t) for t in frames]
         own = min(range(1, 16), key=lambda c: sum(encode(p, c)[1] for p in pcs))
         mcs = [encode(p, own)[0] for p in pcs]
+        hit = [mcs[i] for i in JUMP_HIT] if tall else mcs
         xs = [x for m in mcs for r in m for x, v in enumerate(r) if v]
-        ys = [y for m in mcs for y, r in enumerate(m) if any(r)]
+        ys = [y for m in hit for y, r in enumerate(m) if any(r)]
+        dy = 2 if tall else 1
         if not boss:
             asm.append(".const EN_%-7s= %-3d   // first frame, %d frames" % ("F_" + name, first, len(frames)))
         asm.append(".const EN_%s_COL = %d" % (name, own))
         asm.append(".const EN_%s_OX = %d" % (name, min(xs) * 2))
-        asm.append(".const EN_%s_OY = %d" % (name, min(ys)))
+        asm.append(".const EN_%s_OY = %d" % (name, min(ys) * dy))
         asm.append(".const EN_%s_W = %d" % (name, (max(xs) - min(xs) + 1) * 2))
-        asm.append(".const EN_%s_H = %d" % (name, max(ys) - min(ys) + 1))
+        asm.append(".const EN_%s_H = %d" % (name, (max(ys) - min(ys) + 1) * dy))
         if not boss:
             first += len(frames)
         for m in mcs:
@@ -119,16 +139,17 @@ def main():
                     for p in range(4):
                         v = v * 4 + r[b * 4 + p]
                     data.append(v)
-            (boss_asm if boss else frames_asm).append("        .byte " + ", ".join("$%02x" % v for v in data) + ", 0")
+            (apart_asm[name] if boss else frames_asm).append("        .byte " + ", ".join("$%02x" % v for v in data) + ", 0")
         preview.append((name, pcs, mcs, own))
     asm.append(".const EN_FRAMES = %d" % first)
     asm.append(".macro EnemyFrames() {")
     asm += frames_asm
     asm.append("}")
-    asm.append(".const EN_BOSSFRAMES = %d" % len(BOSS[1]))
-    asm.append(".macro BossFrames() {")
-    asm += boss_asm
-    asm.append("}")
+    for n, (macro, tall) in APART.items():
+        asm.append(".const EN_%sFRAMES = %d" % ("BOSS" if n == "PROTON" else n, len(apart_asm[n])))
+        asm.append(".macro %s() {" % macro)
+        asm += apart_asm[n]
+        asm.append("}")
     open(os.path.join(ROOT, "src", "gen", "enemies.asm"), "w").write("\n".join(asm) + "\n")
     # preview: per frame the pc picture and the C64 sprite, 4x
     S = 4

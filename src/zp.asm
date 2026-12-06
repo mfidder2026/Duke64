@@ -60,6 +60,7 @@
 .label rsYL     = $72
 .label rsYH     = $73
 .label spExp    = $79           // sprites to expand (X and Y)
+.label spExpY   = $7a           // sprites twice as high only (the jumping robot)
 .label eRot     = $86
 .label blank    = $8c           // screen off until the colours are in
 .label boomBig  = $8d
