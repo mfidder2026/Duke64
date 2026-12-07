@@ -100,9 +100,9 @@
 .const SPRPTR   = (SPRITES-$4000)/64
 .label JEANS    = $5b00         // 16 frames, one per frame of Duke
 .const JEANSPTR = (JEANS-$4000)/64
-.label BOSSSPR  = $7f00         // Dr. Proton's 4 frames (protonInit), in the last
+.label BOSSSPR  = $7f00         // Dr. Proton's 4 frames (levelLoad), in the last
 .const BOSSPTR  = (BOSSSPR-$4000)/64    // two map row slots (tools/pclevel.py)
-.label JUMPSPR  = $7d80         // the jumping robot's 6 frames (jumpInit), in the
+.label JUMPSPR  = $7d80         // the jumping robot's 6 frames (levelLoad), in the
 .const JUMPPTR  = (JUMPSPR-$4000)/64    // three slots before them
 .const BANKFIX  = $6000         // end of what the VIC bank holds from the load
 
@@ -133,6 +133,7 @@
 .label lvFlame  = LVTAB+TB_FLAME
 .label lvFanX   = LVTAB+TB_FANX  // per fan its column (+128: it blows right), $ff = none
 .label lvFanY   = LVTAB+TB_FANY  // and the row of its lower tile
+.label lvSnake  = LVTAB+TB_SNAKE // the snake's cell (x 255: none)
 #import "soundids.asm"
 #import "zp.asm"
 #import "sprites.asm"
@@ -385,7 +386,8 @@ dt_halt: jmp dt_halt
 !:
 #endif
 #endif
-        lda dieT
+        jsr snakeUpdate         // first: it draws on the screen, best while
+        lda dieT                // the beam is still under the playfield
         beq !+
         jsr dieStep
         jmp !++
@@ -498,59 +500,59 @@ logEnd: {
 // test: the most raster lines a frame's work took (profMax)
 profStart: {
         lda $d012
-        sta prS
+        sta pfS
         lda $d011
         asl
         lda #0
         rol
-        sta prS+1
+        sta pfS+1
         rts
 }
 profEnd: {
         lda $d012
-        sta prE
+        sta pfE
         lda $d011
         asl
         lda #0
         rol
-        sta prE+1
-        lda prE                 // lines = end - start (+ 312 past the frame's end)
+        sta pfE+1
+        lda pfE                 // lines = end - start (+ 312 past the frame's end)
         sec
-        sbc prS
-        sta prE
-        lda prE+1
-        sbc prS+1
+        sbc pfS
+        sta pfE
+        lda pfE+1
+        sbc pfS+1
         bpl !+
         tax
-        lda prE
+        lda pfE
         clc
         adc #<312
-        sta prE
+        sta pfE
         txa
         adc #>312
-!:      sta prE+1
+!:      sta pfE+1
         ldx held                // frames with the colour RAM in profMax+2
         beq !+
         cmp profMax+3
         bcc no
         bne yh
-        lda prE
+        lda pfE
         cmp profMax+2
         bcc no
-yh:     lda prE
+yh:     lda pfE
         sta profMax+2
-        lda prE+1
+        lda pfE+1
         sta profMax+3
         rts
 !:      cmp profMax+1
         bcc no
         bne yes
-        lda prE
+        lda pfE
         cmp profMax
         bcc no
-yes:    lda prE
+yes:    lda pfE
         sta profMax
-        lda prE+1
+        lda pfE+1
         sta profMax+1
         lda tick                // and when (profAt)
         sta profAt
@@ -558,14 +560,15 @@ yes:    lda prE
         sta profAt+1
 no:     rts
 }
-prE:    .word 0
-prS:    .word 0
+pfE:    .word 0
+pfS:    .word 0
 profMax: .word 0, 0
 profAt: .word 0
 #endif
 
 #import "player.asm"
 #import "actors.asm"
+#import "snakehit.asm"
 #import "talk.asm"
 #import "disk.asm"              // (in the high block until it was full)
 
@@ -848,10 +851,11 @@ ym:     lda camYL
         sbc #0
         sta nYH
 cc:     jsr coarseN
-        lda held                // the colour RAM was rebuilt this frame: no coarse
-        beq go                  // step, the camera stops at the edge of the character
-        lda camFast             // (unless it has to run: then this frame takes
-        bne go                  // longer)
+        lda held                // the colour RAM was rebuilt this frame, or the
+        ora sBusy               // snake drew: no coarse step, the camera stops at
+        beq go                  // the edge of the character (unless it has to
+        lda camFast             // run: then this frame takes longer)
+        bne go
         lda ncx
         cmp cx
         beq hy
@@ -1054,7 +1058,7 @@ autoJoy: {
         inx
         cpx #aEnd-aPat
         bcc *+4
-        ldx #0
+        ldx #AutoLoop()
         stx aI
 !:      lda aJ
         rts
@@ -1287,7 +1291,7 @@ heliR:  HeliRight()             // and its right half
 #import "sound.asm"
 #import "colour.asm"
 #import "heli.asm"
-jumpSpr: JumpFrames()           // the jumping robot's frames (actors.asm jumpInit)
+#import "snake.asm"
 .errorif * > $d000, "code and data run into the I/O area: $" + toHexString(*)
 .errorif LVTAB + TABSIZE > HIROWS, "LVTAB runs into the map rows at HIROWS"
 

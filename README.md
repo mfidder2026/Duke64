@@ -17,7 +17,7 @@ progress of the port is in [DUKE.md](DUKE.md).
 | Duke | the PC sprites (`MAN0`-`MAN3`), converted by `tools/duke_c64.py`: colours and shape as close as a multicolor sprite allows |
 | Scroll engine, physics, HUD, sound | working, at 50 frames per second; the jump is the PC's (its arc table and fall, 4 C64 frames per PC frame), so it goes as high and as far as on the PC |
 | Level 1 (`WORLDAL1.DN1`, 128 x 90 tiles) | playable: the PC map and tiles (`tools/pclevel.py`), boxes and items, the red key, lock and doors, cameras, spikes, the exit |
-| Enemies | small and wheeled robots (with shots), wall crawlers, bouncing and spiky bombs, floating robots, rabbits, fire monsters, flame wheels, jumping robots (2 x 3 tiles: a sprite twice as high), helicopters (4 x 2 tiles: two sprites side by side; they chase Duke, dive at him when damaged, fall and blow up), and Dr. Proton on his hover craft (charges, fires, swoops, flees with his last point), from the PC graphics (`tools/enemies_c64.py`); not yet: snake |
+| Enemies | small and wheeled robots (with shots), wall crawlers, bouncing and spiky bombs, floating robots, rabbits, fire monsters, flame wheels, jumping robots (2 x 3 tiles: a sprite twice as high), helicopters (4 x 2 tiles: two sprites side by side; they chase Duke, dive at him when damaged, fall and blow up), Dr. Proton on his hover craft (charges, fires, swoops, flees with his last point), from the PC graphics (`tools/enemies_c64.py`), and the snake: a chain of 9 turning balls drawn as characters (the last 28 of the level's charset), following its figure-eight path; shot balls leave gaps, all 9 give 10000 |
 | Machinery | collapsing bridge, lifts, flamethrowers, dynamite boxes, rockets, keys/locks/doors in four colours, access card and force fields, teleporters, conveyor belts, fans (they turn and blow Duke away until shot), jump boots, the robohand with its slot and the red girder, grappling hooks (`src/props.asm`, `src/actors.asm`, `src/player.asm`) |
 | Episode 1 | all 12 PC maps load from the disk, in the PC's order with the hallway and the texts between them; levels 1-10 (as the HUD numbers them) can be finished (`tools/levelcheck.py`). Level 10 has no exit: as on the PC, Dr. Proton's escape ends the episode (100000 points, then the ending), so level 11 is never reached in play (it can be finished too, with `:START_LEVEL=20`) |
 | Music | the engine's own (the PC has only sound effects) |
@@ -133,7 +133,7 @@ the recipes for the lock, exit, bridge, lift, dynamite, profile and halt tests.
 | `$0400-$07ff` | the level's moving characters (`LVANIM`) |
 | `$080d-$3fff` | code |
 | `$4000-$5fff` | VIC bank 1: the level's charset (from its file), two screens, Duke (16 frames + 16 jeans), enemies (the helicopter's halves at `$5ac0` and `$5fc0`), at `$5f00` the bullet and explosion |
-| `$6000-$7fff` | VIC bank 1, built while running: the level file loads here; then map rows, HUD font and sprites, text font (map rows while playing). The title picture's bitmap is unpacked here too, so `levelLoad` and `fontInit` rebuild it. |
+| `$6000-$7fff` | VIC bank 1, built while running: the level file loads here; then map rows, HUD font and sprites, text font (map rows while playing). The title picture's bitmap is unpacked here too, so `levelLoad` and `fontInit` rebuild it. The last six map-row slots are left free in a level that needs them, and its file fills them: the snake's path and variables (`SNAKEMEM`, `$7d00`), the jumping robot's frames (`JUMPSPR`, `$7d80`) and Dr. Proton's (`BOSSSPR`, `$7f00`). |
 | `$8000-$cfff` | more code, the level order and texts, text screens, music |
 | `$d000-$dfff` | RAM under the I/O: the level's packed map, read with `$01 = $34` |
 | `$e000-$fff9` | RAM under the KERNAL (switched off): the packed title picture at the start; while playing the level's tables (`LVTAB`) and map rows. After a game the title is loaded back from the disk. |
@@ -151,8 +151,9 @@ down or sideways it is moved in four blocks of 6 rows, top to bottom, and only t
 column and row are looked up; after a step up every colour is looked up again. When there is time
 left at the end of the step frame, the move starts there already, a few rows behind the raster
 beam; else it runs right after the swap, ahead of the beam. In the frame that does it the camera
-holds at the edge of a character. The camera moves at most 4 pixels per frame (an even 4 px
-fall instead of a 7,1,7,1 pattern), 7 when Duke is about to leave the screen at the bottom.
+holds at the edge of a character, and so it does in a frame where the snake draws its balls
+(`sBusy`). The camera moves at most 4 pixels per frame (an even 4 px fall instead of a 7,1,7,1
+pattern), 7 when Duke is about to leave the screen at the bottom.
 Duke's sprites are hidden below the playfield, so they never reach into the HUD.
 
 `calcRegs` copies the sprite positions for the next frame with interrupts on, so the HUD IRQ is
@@ -192,6 +193,7 @@ level 1: a quiet scene runs 50.9 game frames a second on both; walking and shoot
 | `src/player.asm` | Duke: keyboard and joystick, physics, camera |
 | `src/actors.asm` | bullets, enemies, pickups, locks and doors, damage, HUD |
 | `src/heli.asm` | the helicopter (in the block from `$8000`) |
+| `src/snake.asm`, `src/snakehit.asm` | the snake: moving, drawing and touching Duke (block from `$8000`); shots, which ball is where, and the map behind it (low block) |
 | `src/levels.asm` | the level order, names, texts, map-row slots (`src/gen/fx.asm` is made by `tools/pclevel.py`) |
 | `src/level.asm` | unpacking a level (LZ), the map rows, changing tiles, moving characters |
 | `src/props.asm` | the collapsing bridge, lifts, flamethrowers, dynamite |

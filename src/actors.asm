@@ -264,9 +264,6 @@ ei:     lda eYL,x
         cpy #E_PROTON
         bne !+
         jsr protonInit
-!:      cpy #E_JUMP
-        bne !+
-        jsr jumpInit
 !:      dex
         bpl ei
         ldx #7
@@ -275,6 +272,7 @@ ei:     lda eYL,x
         dex
         bpl !-
         jsr propsInit
+        jsr snakeInit
 #if AUTO
         AutoGive()
 #endif
@@ -459,6 +457,8 @@ bl:     stx eI
         cmp #S_SOLID
         beq kill
         jsr hitEnemy
+        bcs kill
+        jsr hitSnake
         bcs kill
         lda bXL,x
         sta aXL
@@ -1588,21 +1588,9 @@ jumpT:
     .byte round((a + (b-a)*(mod(f-1,STEP)+1)/STEP)/8)
 }
 
-// a level with jumping robots: their frames to JUMPSPR (map row slots the
-// level leaves free, tools/pclevel.py)
-jumpInit: {
-        ldy #0
-!:      lda jumpSpr,y
-        sta JUMPSPR,y
-        lda jumpSpr+128,y
-        sta JUMPSPR+128,y
-        lda jumpSpr+256,y
-        sta JUMPSPR+256,y
-        iny
-        bpl !-
-        rts
-}
-.errorif EN_JUMPFRAMES != 6, "jumpInit copies 6 frames"     // (jumpSpr: duke.asm)
+// (a level with jumping robots: levelLoad unpacks their frames into JUMPSPR,
+// map row slots the level leaves free, tools/pclevel.py)
+.errorif EN_JUMPFRAMES*64 != 3*128, "JUMPSPR: 6 frames in three row slots"
 
 
 // ---------------------------------------------------------------------
@@ -1759,23 +1747,18 @@ prS:    .byte 0                 // 0: charging, 1-48: the frame of the swoop
 prEsc:  .byte 0                 // frames since he began to flee
 prRise: .byte 0                 // 1: he rises, and the camera with him
 
-// a level with Dr. Proton: his frames to BOSSSPR (map row slots that
-// level leaves free, tools/pclevel.py)
+// a level with Dr. Proton (levelLoad unpacks his frames into BOSSSPR, map
+// row slots that level leaves free, tools/pclevel.py)
 protonInit: {
-        ldy #0
-!:      lda bossSpr,y
-        sta BOSSSPR,y
-        iny
-        bne !-
-        sty prT
-        sty prS
+        lda #0
+        sta prT
+        sta prS
         lda $d012
         and #3
         sta prG
         rts
 }
-bossSpr: BossFrames()
-.errorif EN_BOSSFRAMES != 4, "protonInit copies 4 frames"
+.errorif EN_BOSSFRAMES*64 != 2*128, "BOSSSPR: 4 frames in two row slots"
 
 // the floating robot drifts to Duke's x (a pixel every other frame; pc: 8
 // every 4th step), bobs, and fires every 64 frames
@@ -1995,52 +1978,52 @@ pick:   sta pickFx              // a pickup: it becomes its after tile
         lda bitT-FX_KEYR,y
         ora keys
         sta keys
-        jmp score
+        jmp award
 !:      cpy #FX_CARD
         bne !+
         lda #1
         sta cardOn
-        jmp score
+        jmp award
 !:      cpy #FX_BOOTS           // jump boots: higher jumps (player.asm)
         bne !+
         lda #ARCB
         sta arcOff
-        bne score
+        bne award
 !:      cpy #FX_HOOK
         bne !+
         lda #1
         sta hookOn
-        bne score
+        bne award
 !:      cpy #FX_AMMO            // more firepower: faster fire
         bne !+
         lda #1
         sta ammoOn
-        bne score
+        bne award
 !:      cpy #FX_ROBO            // the robohand: for the robohand slots
         bne !+
         lda #1
         sta roboOn
-        bne score
+        bne award
 !:      cpy #FX_SODA
         beq heal
         cpy #FX_TURKEY
         bne !+
 heal:   lda health
         cmp #MAXHP
-        bcs score
+        bcs award
         inc health
-        bne score
+        bne award
 !:      cpy #FX_MOLECULE
         bne !+
         lda #MAXHP
         sta health
-        bne score
+        bne award
 !:      cpy #FX_BALLOON
         beq big
         cpy #FX_LETD
-        bcc score
+        bcc award
         cpy #FX_LETE+1
-        bcs score
+        bcs award
         tya                     // a letter: D U K E in this order, 10000
         sec
         sbc #FX_LETD
@@ -2048,11 +2031,11 @@ heal:   lda health
         beq !+
         lda #0
         sta letNext
-        beq score
+        beq award
 !:      inc letNext
         lda letNext
         cmp #4
-        bne score
+        bne award
         lda #0
         sta letNext
 big:    sei                     // 10000: the fifth and sixth BCD digits
@@ -2064,7 +2047,7 @@ big:    sei                     // 10000: the fifth and sixth BCD digits
         cld
         cli
         jmp hudBuild
-score:  ldy pickFx
+award:  ldy pickFx
         lda fxPts,y
         cpy #FX_PHASE
         bne !+

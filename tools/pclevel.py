@@ -41,11 +41,22 @@ NAMES = "0123456789abc"         # WORLDAL1..9, A, B, C
 LVLOAD, LVMAX, HEADSIZE = 0x6000, 0x2000, 32
 TB = {"COL": 0x000, "TL": 0x100, "TR": 0x200, "BL": 0x300, "BR": 0x400, "KIND": 0x500, "FX": 0x600,
       "SHOT": 0x700, "AFTER": 0x800, "ROWIX": 0x900, "EN": 0x960, "LIFTX": 0xAC0, "LIFTY": 0xAD0,
-      "FLAME": 0xAE0, "FANX": 0xB70, "FANY": 0xB78}
+      "FLAME": 0xAE0, "FANX": 0xB70, "FANY": 0xB78, "SNAKE": 0xABE}
 TABSIZE = 0xB80
 MAXSLOT, MAXEN, MAXLIFT, NROWSLOTS = 31, 66, 16, 96
 MAXHELI = 3                     # helicopters, besides the MAXEN others (src/level.asm: their own places)
 MAXFAN = 8                      # fans: per fan its column (+128: it blows to the right) and row
+# the snake (0x3013): its balls are characters, the last SNAKEN of the charset (7 frames of the
+# spinning ball, ANIM2 24-30, 4 characters each), multicolor with colour RAM SNAKE_COL
+SNAKEN, SNAKE_COL = 28, 6
+SNAKECH = 256 - SNAKEN
+# its path (re-Duke behaviour.js SNAKE_DX/DY, in characters): the head's step per pc frame. They go
+# into the row slot before JUMPSPR (src/snake.asm SNAKEMEM), with the snake's variables after them
+SNAKE_DX = [0, -1, -1, -2, -2, -2, -1, -1, 0, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 0, -1, -1, -2, -2, -2,
+            -1, 0, 0, 0, 0, 0, 0, 0, 0]
+SNAKE_DY = [1, 1, 1, 1, 0, -1, -1, -1, -2, -1, -1, -1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, -1, -1, -2, -1, -1, -1, 0, 1,
+            1, 1, 0, 0, 0, 0, 0, 0, 0]
+assert len(SNAKE_DX) == len(SNAKE_DY) == 39 and sum(SNAKE_DX) == sum(SNAKE_DY) == 0
 FROZEN = set()                  # levels whose moving tiles stand still (too many characters)
 
 # C64 colours (VICE "pepto" palette) and the EGA colour each pc colour becomes
@@ -168,6 +179,7 @@ ENEMY = {0x3010: 1, 0x300D: 2, 0x3016: 3, 0x3017: 4, 0x3031: 5,
 # two rows high: the sprite starts a row up (the jumping robot, three rows: its feet at the bottom
 # of its pc cell, actors.asm eSY)
 ENEMY_DY = {7: -1, 9: -1, 10: -1, 11: -1, 12: -1, 13: -1, 14: -1}
+APART_BIN = os.path.join(ROOT, "src", "gen", "apart.bin")    # their frames (tools/enemies_c64.py)
 PROTON = 12                     # Dr. Proton: his frames take the last two map row slots (BOSSSPR)
 JUMPER = 13                     # the jumping robot: its frames take the three slots before (JUMPSPR)
 HELI = 14                       # the helicopter: its sprites are in the program
@@ -213,6 +225,7 @@ class Level:
         self.flames = []        # (x, y, direction, 3 background tiles, 3 flame tiles)
         self.girders = []       # (first col, row, end col): the red girder the robohand slot lays
         self.fans = []          # (x, y, blows right): a fan's lower cell
+        self.snakes = []        # (x, y): the snake's cell (its balls start right of it)
         self.spawn = None
         self.left_out = Counter()
         self.letters = 0
@@ -427,6 +440,8 @@ class Level:
                     self.flames.append((x, y, d, bgs, fl))
                 elif v == 0x3025:                   # brown spikes: harmless (re-Duke)
                     at(x, y, self.tile(("brown", bgv), over(self.under(bgv), "ANIM4", 11)))
+                elif v == 0x3013:                   # the snake: characters drawn by the engine
+                    self.snakes.append((x, y))
                 elif v in (0x303E, 0x303F):
                     pass                            # window to the backdrop: black
                 else:
@@ -436,6 +451,8 @@ class Level:
 
     # -----------------------------------------------------------------------------------------
     def convert(self, budget=256):
+        if self.snakes:
+            budget = SNAKECH                        # the snake's balls take the last characters
         keys = list(self.tiles)
         # usage of each tile in the map (shot/after tiles count once)
         use = Counter(k for row in self.cells for k in row)
@@ -503,6 +520,8 @@ class Level:
         slot0 = len(static)
         assert slot0 + len(slots) <= 256
         self.charset = static + [s[0] for s in slots]
+        if self.snakes:
+            self.charset = self.charset + [(bytes(8), 8)] * (SNAKECH - len(self.charset)) + ball_chars()
         self.slots = slots
         self.slot0 = slot0
         self.tilechars = {}
@@ -654,6 +673,10 @@ class Level:
             tab[TB["LIFTX"] + i] = x
             tab[TB["LIFTY"] + i] = y
         tab[TB["FANX"]:TB["FANX"] + 2 * MAXFAN] = bytes([255] * 2 * MAXFAN)
+        assert TB["EN"] + 1 + 5 * (MAXEN + MAXHELI) <= TB["SNAKE"] < TB["SNAKE"] + 2 <= TB["LIFTX"]
+        tab[TB["SNAKE"]:TB["SNAKE"] + 2] = bytes(self.snakes[0] if self.snakes else (255, 255))
+        if len(self.snakes) > 1:
+            problems.append("%d slangen, hoogstens 1" % len(self.snakes))
         for i, (x, y, right) in enumerate(self.fans[:MAXFAN]):
             tab[TB["FANX"] + i] = x | (128 if right else 0)
             tab[TB["FANY"] + i] = y
@@ -664,8 +687,22 @@ class Level:
                 [x, y, d & 255] + [self.num[b] for b in bgs] + [self.num[f] for f in fl])
         charset = b"".join(c[0] for c in self.charset).ljust(2048, b"\0")
         anim = bytes(b for f in range(4) for sl in self.slots for b in sl[f][0])
+        # the map rows; after them, in row slots the level leaves free, the snake's path (SNAKEMEM,
+        # the sixth from the end), the sprite frames of the jumping robot (JUMPSPR, the three after)
+        # and of Dr. Proton (BOSSSPR, the last two), from src/gen/apart.bin (tools/enemies_c64.py):
+        # levelLoad unpacks them with the rows
+        rowdata = b"".join(stored) + bytes(128)         # and the shared empty row (all 0)
+        apart = open(APART_BIN, "rb").read()
+        path = bytes(v & 255 for v in SNAKE_DX + SNAKE_DY)
+        for has, slot, data in ((self.snakes, NROWSLOTS - 6, path),
+                                (any(e[0] == JUMPER for e in en), NROWSLOTS - 5, apart[256:640]),
+                                (any(e[0] == PROTON for e in en), NROWSLOTS - 2, apart[:256])):
+            if has:
+                if len(rowdata) > slot * 128:
+                    problems.append("%d rijen: de rijplek %d is niet vrij" % (len(stored), slot))
+                rowdata = rowdata.ljust(slot * 128, b"\0") + data
         blocks = [lzpack.pack(charset), lzpack.pack(bytes(tab)), lzpack.pack(anim or b"\0"),
-                  lzpack.pack(b"".join(stored))]
+                  lzpack.pack(rowdata)]
         if len(blocks[3]) > 4096:
             problems.append("ingepakte kaart %d bytes, onder de I/O passen er 4096" % len(blocks[3]))
         sx, sy = self.spawn or (2, 2)
@@ -793,6 +830,34 @@ def char_of(px8):
     return (bits, 8 + col)
 
 
+def ball_chars():
+    """the snake's ball (ANIM2 24-30), per frame its 4 characters (TL, TR, BL, BR): multicolor,
+    colour RAM SNAKE_COL; where it is see-through it is black ($d021)"""
+    pal = (BG, MC1, MC2, SNAKE_COL)
+    out = []
+    for k in range(7):
+        px, mk = TILES[BASE["ANIM2"] + 24 + k]
+        for cy in (0, 8):
+            for cx in (0, 8):
+                bits = []
+                for y in range(8):
+                    b = 0
+                    for x in range(4):
+                        two = []
+                        for xx in (2 * x, 2 * x + 1):
+                            i = (cy + y) * 16 + cx + xx
+                            two.append(SUB.get(EGA2C64[px[i]], EGA2C64[px[i]]) if mk[i] else BG)
+                        a, d = two
+                        if a == BG and d == BG:
+                            v = 0
+                        else:
+                            v = min(range(1, 4), key=lambda j: dist(a, pal[j]) * SAL[a] + dist(d, pal[j]) * SAL[d])
+                        b = b * 4 + v
+                    bits.append(b)
+                out.append((bytes(bits), 8 + SNAKE_COL))
+    return out
+
+
 def split(px):
     """16x16 EGA pixels -> 4 characters (TL, TR, BL, BR)"""
     out = []
@@ -887,6 +952,7 @@ def write_fx():
     o.append(".const MAXLIFT   = %d       // lifts, and flamethrowers" % MAXLIFT)
     o.append(".const MAXFAN    = %d        // fans" % MAXFAN)
     o.append(".const NROWSLOTS = %d       // places for map rows (duke.asm rowSlots)" % NROWSLOTS)
+    o.append(".const SNAKECH   = %d      // the snake's ball: 7 frames of 4 characters from here" % SNAKECH)
     open(os.path.join(ROOT, "src", "gen", "fx.asm"), "w").write("\n".join(o) + "\n")
 
 

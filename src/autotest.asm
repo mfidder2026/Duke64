@@ -5,6 +5,11 @@
 //  with fire: R = $e7, L = $eb, R+U = $e6, D+fire = $ed, fire = $ef
 // =====================================================================
 .var PAT = cmdLineVars.containsKey("PAT") ? cmdLineVars.get("PAT").asNumber() : 1
+// where a pattern starts again after its last step (a byte offset; most start from the beginning)
+.function AutoLoop() {
+    .if (PAT == 19) .return 2
+    .return 0
+}
 .macro AutoPattern() {
     .if (PAT == 1) {                // walk right, shooting
         .byte 30,$ff, 250,$e7, 250,$e7, 250,$e7, 100,$ff
@@ -42,9 +47,9 @@
         // jump, and at the top of the jump to the left: onto the platform (row 21)
         .byte 30,$ff, 10,$ef, 60,$ff, 16,$f7, 40,$ff, 12,$f7, 12,$fb, 36,$fe, 10,$fb, 255,$ff
     } else .if (PAT == 19) {        // level 11 (file B), :START_LEVEL=18 :TX=79 :TY=44: on the pillar
-        // in Dr. Proton's arena, jumping and firing to the right while he swoops past
-        .byte 30,$ff
-        .for (var k=0; k<60; k++) .byte 8,$ee, 40,$ef
+        // in Dr. Proton's arena, jumping and firing to the right while he swoops past (again and
+        // again: AutoLoop)
+        .byte 30,$ff, 8,$ee, 40,$ef
     } else .if (PAT == 20) {        // level 1, :TX=69 :TY=70: stand and keep firing to the right at
         // the jumping robot (75,67); three hits: 2000 points
         .byte 30,$ff, 250,$ef, 250,$ef, 250,$ef, 255,$ff

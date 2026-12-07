@@ -51,6 +51,9 @@
 .label slot     = $63
 .label score    = $64           // 3 bytes BCD, low first
 .label keys     = $67           // bit 0 red, bit 1 blue
+.label sBusy    = $68           // the snake drew this frame: no coarse step (moveCam)
+.label sM       = $69           // sFree: the cells the balls cover
+.label sK       = $6a
 .label lives    = $6c
 .label level    = $6d
 .label quit     = $6e           // 1 level done, 2 game over, 3 Dr. Proton gone

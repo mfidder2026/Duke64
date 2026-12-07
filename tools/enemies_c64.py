@@ -11,9 +11,9 @@ Twee pc-pixels naast elkaar worden één multicolor-pixel. De wielrobot is op de
 32 pixels breed; hij wordt tot 24 pixels versmald.
 Per soort komt er een hitbox uit (de omtrek van alle beelden): EN_x_OX/OY/W/H, in pixels
 binnen de sprite. Gegevens over de vijanden: re-Duke (src/data/actorinfo.js, actors.js).
-Dr. Proton (ANIM5) en de springrobot (ANIM0) staan apart, in BossFrames() en JumpFrames(): hun
-beelden kopieert de motor pas in een level met hen naar BOSSSPR en JUMPSPR (src/duke.asm), want
-bij de andere vijanden is geen plek. De springrobot is 2 x 3 tegels: zijn sprite wordt in de
+Dr. Proton (ANIM5) en de springrobot (ANIM0) staan apart, in src/gen/apart.bin (eerst Proton, dan
+de springrobot, 64 bytes per beeld): tools/pclevel.py zet ze in het levelbestand van een level met
+hen, in de rijplekken BOSSSPR en JUMPSPR (src/duke.asm), want bij de andere vijanden is geen plek. De springrobot is 2 x 3 tegels: zijn sprite wordt in de
 hoogte verdubbeld (EN_JUMP_OY/H tellen in lijnen op het scherm), zijn hitbox is die van de
 staande beelden (de onderste twee rijen, zoals de treffers op de pc).
 """
@@ -59,8 +59,9 @@ JUMP = ("JUMP", [["/"] + [[("ANIM0", t[2 * r]) if t[2 * r] is not None else None
                            ("ANIM0", t[2 * r + 1]) if t[2 * r + 1] is not None else None] for r in range(3)]
                  for t in JUMP_T])
 JUMP_HIT = (0, 1, 3, 4)             # the frames on the ground: the hitbox
-# apart: name -> (macro, its frames are shown twice as high)
-APART = {"PROTON": ("BossFrames", False), "JUMP": ("JumpFrames", True)}
+# apart: name -> (its constant, its frames are shown twice as high); their bytes go to APART_BIN
+APART = {"PROTON": ("BOSS", False), "JUMP": ("JUMP", True)}
+APART_BIN = os.path.join(ROOT, "src", "gen", "apart.bin")
 # the helicopter, 4 x 2 tiles (re-Duke behaviour.js 0x3022, heliCells): level, the rotor of
 # [0x6F1] 0 and 1 (ANIM3 40-47) over the body (ANIM3 24-27). 64 x 32 to 48 x 21: two sprites side
 # by side. Only the rows of the rotor differ; the motor swaps them (actors.asm heliRotor)
@@ -150,7 +151,10 @@ def main():
             first += len(frames)
         for m in mcs:
             data = sprite_bytes(m, 0)
-            (apart_asm[name] if boss else frames_asm).append("        .byte " + ", ".join("$%02x" % v for v in data) + ", 0")
+            if boss:
+                apart_asm[name].append(bytes(data + [0]))
+            else:
+                frames_asm.append("        .byte " + ", ".join("$%02x" % v for v in data) + ", 0")
         preview.append((name, pcs, mcs, own))
     # the helicopter: two sprites side by side, its body as one frame plus the rows of the rotor
     pcs = [frame_px(t, 48) for t in HELI]
@@ -182,12 +186,10 @@ def main():
     asm.append(".macro EnemyFrames() {")
     asm += frames_asm
     asm.append("}")
-    for n, (macro, tall) in APART.items():
-        asm.append(".const EN_%sFRAMES = %d" % ("BOSS" if n == "PROTON" else n, len(apart_asm[n])))
-        asm.append(".macro %s() {" % macro)
-        asm += apart_asm[n]
-        asm.append("}")
+    for n, (const, tall) in APART.items():
+        asm.append(".const EN_%sFRAMES = %d     // in src/gen/apart.bin" % (const, len(apart_asm[n])))
     open(os.path.join(ROOT, "src", "gen", "enemies.asm"), "w").write("\n".join(asm) + "\n")
+    open(APART_BIN, "wb").write(b"".join(b for n in APART for b in apart_asm[n]))
     # preview: per frame the pc picture and the C64 sprite, 4x
     S = 4
     im = Image.new("RGB", (8 * 2 * 26 * S, len(preview) * 23 * S), (60, 0, 60))

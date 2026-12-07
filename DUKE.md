@@ -594,7 +594,7 @@ uitvallen:
   frame, en daar is in de VIC-bank geen 1 KB meer voor.
 
 **Nog niet gedaan:**
-- slang, de gang-bonussen (de springrobot, de ventilatoren en de helikopter: zie hun eigen
+- de gang-bonussen (de springrobot, de ventilatoren, de helikopter en de slang: zie hun eigen
   stukken);
 - het water spiegelt niet;
 
@@ -1044,9 +1044,11 @@ halen. Twee dingen weken af van de pc:
 **Hier:**
 - `tools/enemies_c64.py`: zijn 4 beelden (ANIM5 30-41: kop en lijf boven het zweefschip, zonder
   en met vlam, naar rechts en naar links), 32 x 32 tot een sprite van 24 x 21 samengeperst, net
-  als de andere vijanden van twee rijen. Ze staan apart in `BossFrames()`.
+  als de andere vijanden van twee rijen. Ze staan apart in `BossFrames()` (sinds de slang in
+  `src/gen/apart.bin`).
 - Bij de vijandsprites was geen plek meer. `protonInit` kopieert de beelden daarom naar
-  `BOSSSPR` ($7f00): de laatste twee rij-plekken van de kaart. Level B gebruikt er 81 van de 96.
+  `BOSSSPR` ($7f00): de laatste twee rij-plekken van de kaart (sinds de slang komen ze daar
+  rechtstreeks uit het levelbestand, zie "De slang"). Level B gebruikt er 81 van de 96.
   `tools/pclevel.py` meldt het als een level met Dr. Proton er meer dan 94 nodig heeft.
 - `actors.asm`: vijandsoort `E_PROTON` (12), met `protonMove`:
   - aanloop (`prT`, `prG`): hij kijkt naar Duke, en schiet halverwege uit zijn midden
@@ -1129,7 +1131,8 @@ weggelaten acteurs.
   `JumpFrames()`. Op het scherm is de sprite twee keer zo hoog (`$d017`, 42 lijnen). De hitbox
   komt alleen uit de beelden op de grond: 24 x 24 lijnen, onderaan.
 - Bij de vijandsprites is geen plek. `jumpInit` kopieert de beelden daarom naar `JUMPSPR`
-  ($7d80), de drie rij-plekken voor `BOSSSPR`. `tools/pclevel.py` meldt het als een level met
+  ($7d80), de drie rij-plekken voor `BOSSSPR` (sinds de slang komen ze daar rechtstreeks uit het
+  levelbestand, en is `jumpInit` weg, zie "De slang"). `tools/pclevel.py` meldt het als een level met
   springrobots meer dan 91 rij-plekken nodig heeft. Nu gebruiken levels 6, 7 en C er het meest:
   91.
 - De beelden zelf (384 bytes) staan in het blok vanaf $8000, want het lage blok liep over in een
@@ -1293,3 +1296,109 @@ en C (1). Hij is 4 x 2 tegels, 64 x 32 px, en stond tot nu toe op de lijst van w
 - `:PAT=19` (Dr. Proton, level B, nu met 3 helikopters): 10 → 1, de vlucht, `quit` 3, 100000.
 - `:PAT=20` (de springrobot): 100 → 2100.
 - flowtest en toetsentest: alles goed.
+
+## De slang (2026-12-07)
+
+De slang (0x3013) staat in 4 van de 12 kaarten, elk één keer: level 5 (52,4), 8 (18,6), 9 (42,29)
+en B (31,58).
+
+**Wat de pc doet** (re-Duke `behaviour.js` snakeChain; een pc-beeld is 4 van onze beelden):
+- Een ketting van 9 bollen, elk een tegel op het raster van 8 px. Ze beginnen op een rij rechts
+  van zijn tegel, 16 px uit elkaar.
+- Elk pc-beeld neemt elke bol de plek van de volgende in, en de kop zet een stap van een gesloten
+  pad van 39 stappen: een liggende acht, met aan het eind 7 stappen stil, waarin de ketting in
+  de kop ineenschuift.
+- Een geraakte bol is weg: 1000 punten. Zijn plek in de ketting blijft leeg, de andere bollen
+  schuiven erdoorheen. Alle 9 weg: 10000.
+- De bollen draaien (ANIM2 24-30, 7 beelden). Er is één klok, die in 3 van de 4 pc-beelden na
+  elke bol een beeld verder gaat. Zo loopt de draai door de ketting.
+- Aanraken doet Duke pijn.
+
+**Hier:**
+- De bollen zijn tekens, geen sprites: 2 x 2 tekens per bol, altijd op het raster van 8 px, net
+  als op de pc. 9 bollen naast de andere vijanden passen niet in de sprites.
+- `tools/pclevel.py`:
+  - Een level met de slang krijgt 228 eigen tekens in plaats van 256. De laatste 28
+    (`SNAKECH` = 228) zijn de 7 draaibeelden in 4 kwarten. Ze zijn multicolor, met de gedeelde
+    kleuren van het level en blauw (6) in het kleur-RAM.
+  - Het pad (39 stappen dx en dy, in tekens) gaat met de rijstroom mee naar `SNAKEMEM` ($7d00),
+    de rij-plek voor `JUMPSPR`. De rest van die plek houdt de variabelen.
+  - De leveltabel heeft zijn tegel (`TB_SNAKE`, in het spel `lvSnake`; kolom 255: geen slang, of
+    hij is op).
+- `src/snake.asm` (blok vanaf $8000): `snakeInit`, `snakeUpdate`, `sMove`, `sLeft`, `sTouch`,
+  `sBalls`.
+  - `snakeUpdate` staat vooraan in de hoofdlus, net na de frame-IRQ. Dan is de straal meestal
+    nog onder het speelveld terwijl de bollen getekend worden, en scheurt er geen bol.
+  - De bollen komen in de getoonde buffer, met hun kleur-RAM. Een bol helemaal in beeld gaat via
+    één adres (snel). Aan de rand gaat het teken voor teken met `putC`.
+- `src/snakehit.asm` (lage blok): `hitSnake` (vanuit `bullets`, na `hitEnemy`), `sFree`, `sFind`
+  en `sMap`.
+  - Een cel die een bol verlaat, krijgt het kaartteken terug, tenzij een andere bol hem bedekt.
+    `sFree` kijkt daarvoor één keer langs de 9 bollen en maakt een masker van de 4 cellen.
+  - Na een treffer gaan de cellen van de bol terug naar de kaart, en het beeld erna worden de
+    andere bollen opnieuw getekend.
+  - Na een grove scrollstap tekent hij de bollen ook opnieuw, want de nieuwe rand komt van de
+    kaart. Dat gebeurt een beeld na het kleur-RAM-beeld.
+
+**Rekentijd:**
+- Het beeld van de slang kost 88-102 lijnen, de onderbrekingen meegeteld:
+  - de bollen 48-73;
+  - de vrijgekomen cellen 22-32 (eerst, met `sFind` per cel, 39-40);
+  - aanraken 8.
+- Daarom maakt de camera in dat beeld geen grove stap. Hij stopt aan de rand van het teken, net
+  als in het kleur-RAM-beeld (`sBusy`, in `moveCam`). Uitzondering: als de camera moet rennen
+  (`camFast`).
+- `sBusy` gaat alleen aan als er een bol in beeld getekend is. Ver weg remt de slang de camera
+  dus niet.
+- Gemeten met PROFILE in level 5 bij de slang:
+  - stilstaan: 302-305 lijnen (zonder slang op die plek 226);
+  - lopen: 302-304.
+  - Dat is net onder de 312, en gelijk aan het zwaarste beeld van level 1 (305).
+
+**Anders dan de pc:**
+- In een level met de slang heeft de kaart 28 tekens minder, dus er wordt wat meer samengevoegd.
+- Na een grove scrollstap ontbreken de bollen aan de nieuwe rand 2 beelden lang. Als de camera
+  rent, duurt het wat langer.
+
+**Ook gerepareerd:**
+- `fxAt.big` (10000 punten, ook voor D-U-K-E op volgorde) telde niets op. Het lokale label `score`
+  in `fxAt` verborg de score op $64, dus `big` telde op bij `fxAt.score+2`. Dat was zo sinds
+  610c6a1. Het label heet nu `award`.
+- Een PROFILE-bouw ging niet meer sinds Dr. Proton (d62c15f): `prS` bestond twee keer. De
+  meetvariabelen heten nu `pfS` en `pfE`.
+
+**Geheugen:**
+- Dr. Proton (256 bytes) en de springrobot (384 bytes) gingen eerst met het programma mee:
+  - `protonInit` en `jumpInit` kopieerden ze bij de start van een level naar `BOSSSPR` en
+    `JUMPSPR`.
+  - Nu schrijft `tools/enemies_c64.py` ze naar `src/gen/apart.bin`. `tools/pclevel.py` zet ze
+    in de rijstroom van een level dat ze nodig heeft, direct op hun rij-plekken.
+  - Dat scheelt 296 bytes in het lage blok en 384 in het blok vanaf $8000. `jumpInit` is weg.
+  - `pclevel.py` meldt het als de kaartrijen een van die plekken nodig hebben.
+- Een level met de slang mag hoogstens 90 rij-plekken gebruiken. Levels 5, 8, 9 en B gebruiken
+  er 89, 80, 78 en 81.
+- `AutoLoop()` (autotest.asm): een patroon kan na zijn laatste stap opnieuw beginnen bij een
+  gekozen byte. `:PAT=19` is nu 6 bytes in plaats van 240.
+- Nulpagina: `sBusy` ($68), `sM` ($69) en `sK` ($6a).
+- Het lage blok loopt nu tot $3f10 (240 bytes vrij), het blok vanaf $8000 tot $cfd4 (44 vrij).
+- De grootste testbouwen komen het dichtst bij de grens:
+  - AUTO+PROFILE `:PAT=19` tot $3ff1;
+  - AUTO+VERIFY+MARKS `:PAT=19` tot $3fec en $cff3.
+- Er is dus bijna niets meer over.
+
+**Getest in VICE:**
+- Level 5 (`:PAT=19 :START_LEVEL=6 :TX=58 :TY=7`, springen en schieten):
+  - de slang loopt zijn acht, schuift in de pauze ineen, en de draai loopt door de ketting;
+  - 9 treffers (9000), dan 10000: de score wordt 019000;
+  - aanraken kost gezondheid.
+- Levels 8, 9 en B, met Duke onder de slang: hij beweegt en draait, in de kleuren van elk level.
+  In level 9 raakt hij Duke.
+- Een controle vergeleek het getoonde scherm met de kaart en de bollen, met `:PAT=19` en `:PAT=17`
+  (springen en doorlopen, de camera beweegt). Er waren geen fouten, behalve:
+  - midden in de slangcode;
+  - in het beeld van een grove stap (de nieuwe rand, zie hierboven).
+- Dr. Proton (`:PAT=19 :START_LEVEL=18 :TX=79 :TY=44`): 10 → 1, de vlucht, `quit` 3, 100000.
+- `:PAT=20` (de springrobot): 2100.
+- flowtest, toetsentest en `build.py --alles`: alles goed.
+- De checker geeft een nieuwe waarschuwing, over `bullets` en `hitSnake` met X. Dat is vals
+  alarm: `hitSnake` zet X terug uit `eI`, net als `hitEnemy`.
