@@ -405,6 +405,7 @@ dt_halt: jmp dt_halt
         bne !+                  // with a coarse step
         jsr hudStep
         jsr animStep
+        jsr waterStep
         jsr flameTiles
 !:      jsr calcRegs
 #if TIMING
@@ -1264,7 +1265,8 @@ rowHi:  .fill NROWS, >(i*40)
 .errorif eK + NE > $0300, "eK runs into the vectors at $0300"
 
 .errorif * > CHARSET, "the code runs into the charset: $" + toHexString(*)
-.errorif LVANIM + MAXSLOT*32 > $0800, "LVANIM runs into the program"
+.errorif LVANIM + ANIMMAX > $0800, "LVANIM runs into the program"
+.errorif MAXSLOT*32 > ANIMMAX, "LVANIM: the moving characters' frames do not fit"
 
 // CHARSET ($4000-$47ff): the level's characters, from its file
 

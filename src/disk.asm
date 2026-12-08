@@ -208,6 +208,7 @@ mp:     lda (mapP),y
         sta $01
         cli
         jsr animSetup
+        jsr waterSetup
         jmp fontInit
 unz:    sta klaSrc              // LZ stream at X:A to page Y
         stx klaSrc+1
@@ -285,4 +286,5 @@ hGirT:   .byte 0                // and its tile
 hNCam:   .byte 0                // the level bonuses (bonusInit): how many cameras,
 hNRock:  .byte 0                // rockets
 hNRab:   .byte 0                // and purple rabbits there are
+hNWat:   .byte 0                // water characters that shimmer: the hNWat before hSlot0
 .errorif * - lvHead != HEADSIZE, "lvHead and the file header (tools/pclevel.py) differ"

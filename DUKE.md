@@ -594,7 +594,7 @@ uitvallen:
   frame, en daar is in de VIC-bank geen 1 KB meer voor.
 
 **Nog niet gedaan:**
-- het water spiegelt nu wel (2026-12-08), maar zonder glinsteren;
+- het water spiegelt en glinstert nu (2026-12-08), maar Duke en de vijanden staan er niet in;
 
 ## Level 7 uitgezocht, tools ook voor Windows (2026-12-02)
 
@@ -1508,10 +1508,45 @@ voorheen. Een acteur onder het water (de lift in level 8) houdt zijn tegel.
   de spiegeltekens spaart de rest maar maakt het water blokkerig; dat was het niet waard.
 - Was eerder fout: de watercellen kregen de tegel van hun linkerbuur. In level B was dat een
   pilaar (een rij witte strepen), in level 8 bij de lift de liftschacht.
-- Niet nagedaan: het glinsteren (dat vraagt bewegende tekens per watercel, 4 per cel, en er zijn
-  er maar 31) en Duke, vijanden en voorwerpen in de spiegeling (die tekent de pc er live in).
+- Niet nagedaan: Duke, vijanden en voorwerpen in de spiegeling (die tekent de pc er live in).
+  Het glinsteren: zie "Het water glinstert" hieronder.
 
 **Getest in VICE:** `:START_LEVEL=12/14/18/20` met `:TX/:TY` op het water en `:HALT_AT=40`:
 de spiegeling staat in alle vier levels goed, Duke staat op de waterbodem
 (`docs/screens/10_level7_water.png`, `11_level11_water.png`). Flowtest en toetsentest goed. De
 kaarten in `docs/niveaus/` zijn opnieuw gemaakt.
+
+## Het water glinstert (2026-12-08)
+
+**Wat de pc doet** (re-Duke `water.js`, `tickWaterShimmer`): één teller voor het hele level wisselt
+elk pc-beeld tussen 0 en 0x28 (één pixelregel). De bron van de spiegeling schuift daarmee een regel:
+regel 2 + k krijgt om het andere pc-beeld de regel 1 + 2k of 2 + 2k boven de cel.
+
+**Hoe wij het doen:**
+- `pclevel.py` (`Level.water`) maakt per watercel twee beelden (verschuiving 0 en 1). Per teken
+  wordt dat een paar ("w", beeld, glinsterbeeld), of één gewoon teken als beide gelijk zijn. De
+  twee beelden van een paar krijgen samen één kleur (`chars_of`), want het kleur-RAM wisselt niet mee.
+- `merge` voegt paren samen met paren, of met een gewoon teken (dan staat dat stuk water stil),
+  maar nooit een gewoon teken met een paar (dan zou een muur gaan glinsteren). Een paar weegt 3 x
+  (`WATW`). Met 1 bleven er bijna geen over (level 8: 5 van de 130), met 8 werd de rest van level 8
+  28% verder van de pc (som van de Lab-afstanden per teken buiten het water); met 3 is dat 16% in
+  level 8 en 0-3% in 9, B en C.
+- De paren staan in de charset vlak voor de bewegende tekens (`hNWat` tekens voor `hSlot0`, een
+  nieuw byte in de kop: `HEADSIZE` 36). Hun twee beelden staan in `LVANIM` na de beelden van de
+  bewegende tekens: eerst de glinsterbeelden, dan de eerste beelden (16 bytes per teken; `ANIMMAX`
+  = 1024, `$0400-$07ff`). Hoogstens `MAXWAT` = 64 tekens, en wat er naast de bewegende tekens past.
+- `waterStep` (src/level.asm, in de hoofdlus na `animStep`) kopieert elk beeld een kwart
+  (2 x `hNWat` bytes) in de charset: vier beelden lang (een pc-beeld) het glinsterbeeld, de
+  volgende vier het eerste. Zoals `animStep` niet in beelden die het kleur-RAM ombouwen.
+- Glinstertekens: level 8 18 (130 voor het samenvoegen), 9 12, B 4, C 8. Bestanden: 8 7566,
+  9 5143, B 7842, C 6923 bytes (onder de 8192).
+
+**Eerst geprobeerd:** de tekens verwisselen (swap) in plaats van kopiëren. Dat vraagt maar 8 bytes
+per teken, maar kost twee keer zoveel tijd: in level 8 ging het zwaarste beeld van 271 naar 303 van
+de 312 rasterlijnen. Met kopiëren is het 290 (`-define AUTO -define PROFILE :START_LEVEL=12 :TX=10
+:TY=39`, `profMax`; zonder `waterStep` 271).
+
+**Getest in VICE:** `-define AUTO :PAT=12 :START_LEVEL=20 :TX=30 :TY=86` (Duke staat stil, de camera
+ook), zes screenshots met `mechtest.py --shot`: op het water zijn screenshot 0 en 2 gelijk, 1 en 3
+ook, en 0 en 1 verschillen (de beide beelden). Flowtest, toetsentest en de slot-en-deurtest goed;
+`levelcheck.py` voor 8, 9, B en C. De kaarten in `docs/niveaus/` zijn opnieuw gemaakt.

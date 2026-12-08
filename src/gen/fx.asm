@@ -46,7 +46,7 @@
 .const FX_FAN       = 44
 .const LVLOAD    = $6000    // where a level file loads
 .const LVMAX     = $2000    // its largest size
-.const HEADSIZE  = 35
+.const HEADSIZE  = 36
 .const TABSIZE   = $0b80    // the tables (unpacked to LVTAB)
 .const TB_COL    = $0000
 .const TB_TL     = $0100
@@ -69,5 +69,7 @@
 .const MAXEN     = 66       // enemies from the map, besides the helicopters
 .const MAXLIFT   = 16       // lifts, and flamethrowers
 .const MAXFAN    = 8        // fans
+.const MAXWAT    = 64       // water characters that shimmer
+.const ANIMMAX   = 1024     // LVANIM: moving characters, then the shimmer
 .const NROWSLOTS = 96       // places for map rows (duke.asm rowSlots)
 .const SNAKECH   = 228      // the snake's ball: 7 frames of 4 characters from here

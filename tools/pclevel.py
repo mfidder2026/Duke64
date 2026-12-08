@@ -39,12 +39,18 @@ PC = os.path.join(ROOT, "pc-original")
 W, H = 128, 90
 NAMES = "0123456789abc"         # WORLDAL1..9, A, B, C
 # the level file (src/level.asm, levelFile): a header, then four LZ streams
-LVLOAD, LVMAX, HEADSIZE = 0x6000, 0x2000, 35
+LVLOAD, LVMAX, HEADSIZE = 0x6000, 0x2000, 36
 TB = {"COL": 0x000, "TL": 0x100, "TR": 0x200, "BL": 0x300, "BR": 0x400, "KIND": 0x500, "FX": 0x600,
       "SHOT": 0x700, "AFTER": 0x800, "ROWIX": 0x900, "EN": 0x960, "LIFTX": 0xAC0, "LIFTY": 0xAD0,
       "FLAME": 0xAE0, "FANX": 0xB70, "FANY": 0xB78, "SNAKE": 0xABE}
 TABSIZE = 0xB80
 MAXSLOT, MAXEN, MAXLIFT, NROWSLOTS = 31, 66, 16, 96
+# the water's shimmer: per water character both its images (the shimmer image first), after the
+# moving characters' frames in LVANIM ($0400-$07ff, ANIMMAX bytes). The engine copies a quarter of
+# one of them into the charset each frame (2*MAXWAT bytes at most, src/level.asm waterStep)
+ANIMMAX, MAXWAT = 1024, 64
+WATW = 3.0                      # a shimmering character weighs 3 times (it then costs level 8 some
+                                # detail elsewhere, the others hardly any)
 MAXHELI = 3                     # helicopters, besides the MAXEN others (src/level.asm: their own places)
 MAXFAN = 8                      # fans: per fan its column (+128: it blows to the right) and row
 # the snake (0x3013): its balls are characters, the last SNAKEN of the charset (7 frames of the
@@ -256,9 +262,9 @@ class Level:
         self.build()
 
     # a C64 tile for a key; returns its key
-    def tile(self, key, px=None, kind=K_AIR, fx="none", shot=None, after=None, anim=None):
+    def tile(self, key, px=None, kind=K_AIR, fx="none", shot=None, after=None, anim=None, wat=None):
         if key not in self.tiles:
-            self.tiles[key] = dict(px=px, kind=kind, fx=FX[fx], shot=shot, after=after, anim=anim)
+            self.tiles[key] = dict(px=px, kind=kind, fx=FX[fx], shot=shot, after=after, anim=anim, wat=wat)
         return key
 
     def plain(self, v):
@@ -479,7 +485,9 @@ class Level:
         into the water cell (from its row 2) and the cell under it: row 2 + k from the row
         1 + 2k above the cell, k < 30, 16 pixels wide (re-Duke engine/water.js, 1000:0315).
         So the scene above, upside down and half as high. Here that is baked into the map:
-        the map's own tiles above (no actors, no sprites), without the one-row shimmer."""
+        the map's own tiles above (no actors, no sprites). The shimmer: every pc frame the
+        source moves a row up (re-Duke tickWaterShimmer, 0 or 0x28), so each water tile has
+        a second image (wat); its characters swap with it (src/level.asm waterStep)."""
         def row_px(x, yy):
             """16 pixels of pixel row yy (from the map's top) in column x"""
             if yy < 0:
@@ -496,14 +504,18 @@ class Level:
                     if (x, cy) in put or m[cy][x] >= 0x3000 and dy:
                         continue                    # an actor under the water keeps its tile
                     v = res[cy][x]
-                    px = tile_px(v)
-                    first = 2 if dy == 0 else 0     # the water cell keeps its top two rows
-                    for r in range(first, 16):
-                        k = k0 + r - first
-                        px[r * 16:r * 16 + 16] = row_px(x, top - 1 - 2 * k)
+                    img = []
+                    for shim in (0, 1):
+                        px = tile_px(v)
+                        first = 2 if dy == 0 else 0     # the water cell keeps its top two rows
+                        for r in range(first, 16):
+                            k = k0 + r - first
+                            px[r * 16:r * 16 + 16] = row_px(x, top - 1 - shim - 2 * k)
+                        img.append(px)
                     kind = K_SOLID if solid(v) else K_AIR
                     fx = "grate" if solid(v) and grate(v) else "none"
-                    self.cells[cy][x] = self.tile(("water", tuple(px), kind, fx), px, kind, fx=fx)
+                    self.cells[cy][x] = self.tile(("water", tuple(img[0]), tuple(img[1]), kind, fx), img[0], kind,
+                                                  fx=fx, wat=img[1])
 
     # -----------------------------------------------------------------------------------------
     def convert(self, budget=256):
@@ -559,23 +571,38 @@ class Level:
                             slots.append(fr)
                         q.append(("s", slots.index(fr)))
                 quad[k] = q
+            elif t["wat"]:
+                # water: a pair (image, shimmer image) per character, or one character where
+                # both are alike. The water's mirror image is background: it may merge
+                q = []
+                for a, b in split_pair(t["px"], t["wat"]):
+                    c = a if a == b else ("w", a, b)
+                    chars[c] = chars.get(c, 0) + use[k]
+                    q.append(("c", c))
+                quad[k] = q
             else:
                 q = split(t["px"])
                 for c in q:
                     chars[c] = chars.get(c, 0) + use[k]
-                    if k[0] not in ("map", "anim", "water"):     # the water's mirror image is
-                        keep.add(c)                             # background: it may merge
+                    if k[0] not in ("map", "anim"):
+                        keep.add(c)
                 quad[k] = [("c", c) for c in q]
         empty = (bytes(8), 8)
         chars.setdefault(empty, 0)
         nstatic = budget - len(slots)
         keep.discard(empty)
-        merged = merge(chars, nstatic, empty, keep)
-        static = sorted(set(merged.values()), key=lambda c: (c != empty, -chars.get(c, 0)))
-        code = {c: i for i, c in enumerate(static)}
-        slot0 = len(static)
+        # both images of a water character lie after the moving characters' frames in LVANIM
+        watcap = min(MAXWAT, (ANIMMAX - 32 * len(slots)) // 16)
+        merged = merge(chars, nstatic, empty, keep, watcap)
+        reps = set(merged.values())
+        static = sorted((c for c in reps if c[0] != "w"), key=lambda c: (c != empty, -chars.get(c, 0)))
+        pairs = sorted((c for c in reps if c[0] == "w"), key=lambda c: -chars.get(c, 0))
+        code = {c: i for i, c in enumerate(static + pairs)}
+        slot0 = len(static) + len(pairs)
         assert slot0 + len(slots) <= 256
-        self.charset = static + [s[0] for s in slots]
+        self.charset = static + [p[1] for p in pairs] + [s[0] for s in slots]
+        self.wat = [p[2] for p in pairs]
+        self.nwat_before = sum(1 for c in chars if c[0] == "w")
         if self.snakes:
             self.charset = self.charset + [(bytes(8), 8)] * (SNAKECH - len(self.charset)) + ball_chars()
         self.slots = slots
@@ -743,6 +770,10 @@ class Level:
                 [x, y, d & 255] + [self.num[b] for b in bgs] + [self.num[f] for f in fl])
         charset = b"".join(c[0] for c in self.charset).ljust(2048, b"\0")
         anim = bytes(b for f in range(4) for sl in self.slots for b in sl[f][0])
+        anim += b"".join(c[0] for c in self.wat)       # the water: the shimmer images, then
+        anim += b"".join(self.charset[self.slot0 - len(self.wat) + i][0] for i in range(len(self.wat)))
+                                                        # the first ones (waterSetup)
+        assert len(anim) <= ANIMMAX
         # the map rows; after them, in row slots the level leaves free, the snake's path (SNAKEMEM,
         # the sixth from the end), the sprite frames of the jumping robot (JUMPSPR, the three after)
         # and of Dr. Proton (BOSSSPR, the last two), from src/gen/apart.bin (tools/enemies_c64.py):
@@ -788,6 +819,7 @@ class Level:
         # the level bonuses (actorsInit): how many cameras, rockets and rabbits there are to destroy
         head[32:35] = bytes([min(self.cams, 255), min(len(self.rockets), 255),
                              sum(1 for e in en if e[0] == RABBIT)])
+        head[35] = len(self.wat)        # water characters: the ones before hSlot0
         data = bytes(head) + b"".join(blocks)
         if len(data) > LVMAX:
             problems.append("levelbestand %d bytes, de buffer is %d" % (len(data), LVMAX))
@@ -799,9 +831,9 @@ class Level:
         open(prg, "wb").write(data)
         self.preview(png_c64, png_pc)
         print("level %s: %d tegels, %d tekens (%d voor het samenvoegen, %d bewegend), %d rijen, %d vijanden, "
-              "start %s; bestand %d bytes (tekens %d, tabellen %d, beweging %d, kaart %d)" % (
+              "%d water (%d voor het samenvoegen), start %s; bestand %d bytes (tekens %d, tabellen %d, beweging %d, kaart %d)" % (
                   NAMES[self.n], len(self.order), len(self.charset), self.nchars_before, len(self.slots),
-                  len(self.rows()[0]), len(self.enemies), self.spawn, len(data) - 2, *self.sizes))
+                  len(self.rows()[0]), len(self.enemies), len(self.wat), self.nwat_before, self.spawn, len(data) - 2, *self.sizes))
         print("   %d dozen en voorwerpen naar beneden gevallen" % self.fell)
         for what, k in sorted(self.left_out.items()):
             print("   nog niet in de motor: %3d x %s" % (k, what))
@@ -861,33 +893,52 @@ def dist(a, b):
 
 def char_of(px8):
     """8x8 EGA pixels -> (bytes, colour RAM)"""
-    c = [[SUB.get(EGA2C64[p], EGA2C64[p]) for p in row] for row in px8]
-    used = {v for row in c for v in row}
+    return chars_of([px8])[0]
+
+
+def chars_of(imgs):
+    """several 8x8 EGA images that share one colour RAM value (the water's two images) ->
+    [(bytes, colour RAM)], all with the same colour"""
+    cs = [[[SUB.get(EGA2C64[p], EGA2C64[p]) for p in row] for row in px8] for px8 in imgs]
+    used = {v for c in cs for row in c for v in row}
     if used <= {BG}:
-        return (bytes(8), 8)
+        return [(bytes(8), 8)] * len(imgs)
     others = used - {BG}
     if len(others) == 1 and min(others) <= 7 and min(others) > 0:
         col = min(others)                           # hires: black and one colour 0-7
-        return (bytes(sum(1 << (7 - x) for x in range(8) if row[x] != BG) for row in c), col)
+        return [(bytes(sum(1 << (7 - x) for x in range(8) if row[x] != BG) for row in c), col) for c in cs]
     best = None
     for col in range(1, 8):
         pal = (BG, MC1, MC2, col)
         err = 0
-        bits = []
-        for row in c:
-            b = 0
-            for x in range(4):
-                a, d = row[2 * x], row[2 * x + 1]
-                k = min(range(4), key=lambda i: dist(a, pal[i]) * SAL[a] + dist(d, pal[i]) * SAL[d])
-                err += dist(a, pal[k]) * SAL[a] + dist(d, pal[k]) * SAL[d]
-                b = b * 4 + k
-            bits.append(b)
+        out = []
+        for c in cs:
+            bits = []
+            for row in c:
+                b = 0
+                for x in range(4):
+                    a, d = row[2 * x], row[2 * x + 1]
+                    k = min(range(4), key=lambda i: dist(a, pal[i]) * SAL[a] + dist(d, pal[i]) * SAL[d])
+                    err += dist(a, pal[k]) * SAL[a] + dist(d, pal[k]) * SAL[d]
+                    b = b * 4 + k
+                bits.append(b)
+            out.append(bytes(bits))
         if best is None or err < best[0]:
-            best = (err, bytes(bits), col)
-    _, bits, col = best
-    if not any(((b >> s) & 3) == 3 for b in bits for s in (0, 2, 4, 6)):
+            best = (err, out, col)
+    _, out, col = best
+    if not any(((b >> s) & 3) == 3 for bits in out for b in bits for s in (0, 2, 4, 6)):
         col = 0                                     # colour 3 unused: all such chars alike
-    return (bits, 8 + col)
+    return [(bits, 8 + col) for bits in out]
+
+
+def split_pair(pa, pb):
+    """two 16x16 images (the water's) -> 4 pairs of characters with a common colour"""
+    out = []
+    for cy in (0, 8):
+        for cx in (0, 8):
+            out.append(tuple(chars_of([[px[(cy + y) * 16 + cx:(cy + y) * 16 + cx + 8] for y in range(8)]
+                                       for px in (pa, pb)])))
+    return out
 
 
 def ball_chars():
@@ -958,28 +1009,41 @@ def lab(ch):
     return np.asarray(out, dtype=np.float64)
 
 
-def merge(weights, budget, empty, keep, keepw=8.0):
+def merge(weights, budget, empty, keep, watcap=0, keepw=8.0):
     """chars -> representative; merges the cheapest char into its nearest until budget is met.
     The cost is the char's weight (how often it is in the map) times how much it differs.
     The empty character is never merged away. The characters in keep (items, keys, doors, the
-    exit) cost keepw times as much: they stay recognisable unless there are too many of them."""
+    exit) cost keepw times as much: they stay recognisable unless there are too many of them.
+    A water pair ("w", image, shimmer image) may merge into a pair or a plain character (it then
+    stands still), a plain character never into a pair (it would shimmer). At most watcap pairs
+    stay."""
     cs = list(weights)
     rep = {c: c for c in cs}
-    if len(cs) <= budget:
+    ispair = np.array([c[0] == "w" for c in cs])
+    if len(cs) <= budget and ispair.sum() <= watcap:
         return rep
-    R = np.stack([lab(c) for c in cs])
-    D = np.sqrt(((R[:, None, :, :] - R[None, :, :, :]) ** 2).sum(axis=3)).sum(axis=2)
+    RA = np.stack([lab(c[1] if c[0] == "w" else c) for c in cs])
+    RB = np.stack([lab(c[2] if c[0] == "w" else c) for c in cs])
+    D = np.zeros((len(cs), len(cs)))
+    for R in (RA, RB):                  # a pair differs by both its images
+        for i in range(0, len(cs), 64):
+            D[i:i + 64] += np.sqrt(((R[i:i + 64, None, :, :] - R[None, :, :, :]) ** 2).sum(axis=3)).sum(axis=2)
     np.fill_diagonal(D, np.inf)
+    D[np.ix_(~ispair, ispair)] = np.inf
     alive = np.ones(len(cs), bool)
-    w = np.array([(weights[c] + 1) * (keepw if c in keep else 1.0) for c in cs], dtype=np.float64)
+    w = np.array([(weights[c] + 1) * (keepw if c in keep else WATW if c[0] == "w" else 1.0) for c in cs],
+                 dtype=np.float64)
     ki = cs.index(empty)
     n = len(cs)
-    while n > budget:
+    npairs = int(ispair.sum())
+    while n > budget or npairs > watcap:
         Dm = np.where(alive[None, :], D, np.inf)
         near = Dm.argmin(axis=1)
         cost = w * Dm[np.arange(len(cs)), near]
         cost[~alive] = np.inf
         cost[ki] = np.inf
+        if n <= budget:
+            cost[~ispair] = np.inf      # only too many pairs
         a = int(cost.argmin())
         b = int(near[a])
         alive[a] = False
@@ -988,6 +1052,7 @@ def merge(weights, budget, empty, keep, keepw=8.0):
             if r == cs[a]:
                 rep[c] = cs[b]
         n -= 1
+        npairs -= int(ispair[a])
     return rep
 
 
@@ -1011,6 +1076,8 @@ def write_fx():
     o.append(".const MAXEN     = %d       // enemies from the map, besides the helicopters" % MAXEN)
     o.append(".const MAXLIFT   = %d       // lifts, and flamethrowers" % MAXLIFT)
     o.append(".const MAXFAN    = %d        // fans" % MAXFAN)
+    o.append(".const MAXWAT    = %d       // water characters that shimmer" % MAXWAT)
+    o.append(".const ANIMMAX   = %d     // LVANIM: moving characters, then the shimmer" % ANIMMAX)
     o.append(".const NROWSLOTS = %d       // places for map rows (duke.asm rowSlots)" % NROWSLOTS)
     o.append(".const SNAKECH   = %d      // the snake's ball: 7 frames of 4 characters from here" % SNAKECH)
     open(os.path.join(ROOT, "src", "gen", "fx.asm"), "w").write("\n".join(o) + "\n")

@@ -297,6 +297,110 @@ anCnt:  .fill 3, 0
 .errorif MAXSLOT*8 > 255, "animSetup: a frame of moving characters is at most 255 bytes"
 
 // ---------------------------------------------------------------------
+// the water's shimmer (pc: every pc frame the mirror's source moves a
+// row, re-Duke water.js). The hNWat characters before hSlot0 are water.
+// LVANIM holds, after the moving characters' frames, their shimmer images
+// and then their first images (hNWat*8 bytes each). waterStep copies a
+// quarter of one of them (2*hNWat bytes) into the charset each time: four
+// of our frames (a pc frame) the shimmer image, the next four the first.
+waterSetup: {
+        lda #0
+        sta wtPart
+        lda hNWat
+        asl
+        sta wtLen               // bytes a quarter: 2*hNWat (at most 2*MAXWAT)
+        beq no
+        lda hSlot0              // to: CHARSET + (hSlot0-hNWat)*8
+        sec
+        sbc hNWat
+        sta wL
+        lda #0
+        asl wL
+        rol
+        asl wL
+        rol
+        asl wL
+        rol
+        clc
+        adc #>CHARSET
+        sta wH
+        ldx #0                  // the four quarters, wtLen apart
+dq:     lda wL
+        sta wtDstLo,x
+        clc
+        adc wtLen
+        sta wL
+        lda wH
+        sta wtDstHi,x
+        adc #0
+        sta wH
+        inx
+        cpx #4
+        bne dq
+        lda hNSlot              // from: LVANIM + hNSlot*32, eight quarters
+        sta wL
+        lda #0
+        ldx #5
+!:      asl wL
+        rol
+        dex
+        bne !-
+        clc
+        adc #>LVANIM
+        sta wH
+        ldx #0
+sq:     lda wL
+        sta wtSrcLo,x
+        clc
+        adc wtLen
+        sta wL
+        lda wH
+        sta wtSrcHi,x
+        adc #0
+        sta wH
+        inx
+        cpx #8
+        bne sq
+no:     rts
+}
+waterStep: {
+        lda wtLen
+        beq no
+        ldx wtPart
+        lda wtSrcLo,x
+        sta src+1
+        lda wtSrcHi,x
+        sta src+2
+        txa
+        and #3
+        tay
+        lda wtDstLo,y
+        sta dst+1
+        lda wtDstHi,y
+        sta dst+2
+        inx
+        txa
+        and #7
+        sta wtPart
+        ldy wtLen
+        dey
+src:    lda $ffff,y
+dst:    sta $ffff,y
+        dey
+        bpl src
+no:     rts
+}
+wtLen:  .byte 0
+wtPart: .byte 0
+wtSrcLo: .fill 8, 0
+wtSrcHi: .fill 8, 0
+wtDstLo: .fill 4, 0
+wtDstHi: .fill 4, 0
+.errorif MAXWAT*2 > 128, "waterStep: a quarter of the water is at most 128 bytes (dey, bpl)"
+.errorif (LVANIM & $ff) != 0, "waterSetup: LVANIM starts a page"
+.errorif (CHARSET & $ff) != 0, "waterSetup: CHARSET starts a page"
+
+// ---------------------------------------------------------------------
 // LZ unpacker (tools/lzpack.py): the stream at klaSrc to klaDst, up to
 // its end mark. Tokens: 0LLLLLLL = L+1 literal bytes; 10LLLLLL oo = repeat
 // L+2 bytes from oo+1 back; 11LLLLLL lo hi = repeat L+3 bytes from hi:lo+1
