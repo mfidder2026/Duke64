@@ -18,6 +18,7 @@ progress of the port is in [DUKE.md](DUKE.md).
 | Duke | the PC sprites (`MAN0`-`MAN3`), converted by `tools/duke_c64.py`: colours and shape as close as a multicolor sprite allows |
 | Scroll engine, physics, HUD, sound | working, at 50 frames per second; the jump is the PC's (its arc table and fall, 4 C64 frames per PC frame), so it goes as high and as far as on the PC |
 | Level 1 (`WORLDAL1.DN1`, 128 x 90 tiles) | playable: the PC map and tiles (`tools/pclevel.py`), boxes and items, the red key, lock and doors, cameras, spikes, the exit |
+| Water (levels 7, 8, 10 and 11 as the HUD numbers them) | as on the PC, the floor mirrors the room above it, upside down and half as high. `tools/pclevel.py` bakes the mirror image into the level's characters; it does not shimmer, and Duke and the enemies are not in it |
 | Enemies | small and wheeled robots (with shots), wall crawlers, bouncing and spiky bombs, floating robots, rabbits, fire monsters, flame wheels, jumping robots (2 x 3 tiles: a sprite twice as high), helicopters (4 x 2 tiles: two sprites side by side; they chase Duke, dive at him when damaged, fall and blow up), Dr. Proton on his hover craft (charges, fires, swoops, flees with his last point), from the PC graphics (`tools/enemies_c64.py`), and the snake: a chain of 9 turning balls drawn as characters (the last 28 of the level's charset), following its figure-eight path; shot balls leave gaps, all 9 give 10000 |
 | Machinery | collapsing bridge, lifts, flamethrowers, dynamite boxes, rockets, keys/locks/doors in four colours, access card and force fields, teleporters, conveyor belts, fans (they turn and blow Duke away until shot), jump boots, the robohand with its slot and the red girder, grappling hooks (`src/props.asm`, `src/actors.asm`, `src/player.asm`) |
 | Episode 1 | all 12 PC maps load from the disk, in the PC's order with the hallway and the texts between them; levels 1-10 (as the HUD numbers them) can be finished (`tools/levelcheck.py`). Level 10 has no exit: as on the PC, Dr. Proton's escape ends the episode (100000 points, then the ending), so level 11 is never reached in play (it can be finished too, with `:START_LEVEL=20`) |
@@ -39,12 +40,13 @@ start of a new game, with Dr. Proton (`BADGUY.DN1`) and Duke (`DUKE.DN1`):
 | ![Main menu](docs/screens/03_menu.png) | ![Dr. Proton](docs/screens/04_proton.png) |
 | ![Duke](docs/screens/05_duke.png) | |
 
-**Playing.** Level 1 at the start and further on, and two later levels:
+**Playing.** Level 1 at the start and further on, two later levels, and the water of levels 7 and 11:
 
 | | |
 |---|---|
 | ![Level 1, start](docs/screens/06_level1_start.png) | ![Level 1](docs/screens/07_level1.png) |
 | ![Level 2](docs/screens/08_level2.png) | ![Level 4](docs/screens/09_level4.png) |
+| ![Level 7, water](docs/screens/10_level7_water.png) | ![Level 11, water](docs/screens/11_level11_water.png) |
 
 The whole of level 1, PC and C64 side by side, and maps of all 12 levels are in
 [`docs/niveaus/`](docs/niveaus/) (`level1_pc.png`, `level1_c64.png`, `level*_c64.png`).

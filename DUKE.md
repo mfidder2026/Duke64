@@ -538,7 +538,7 @@ voor test-bouwsels (AUTO, KEYTEST) met dezelfde diskette. Een andere diskette: `
   net als de grijphaken en meer vuurkracht (sneller schieten).
 - **Raketten:** een schot maakt een gat onder de raket en in de eerste muur erboven (+200).
 - **Ventilatoren:** staan stil, maar zijn wel te beschieten (+1000).
-- **Rotsen, water, ramen, het berichtenbord:** versiering.
+- **Rotsen, ramen, het berichtenbord:** versiering. Het water spiegelt (zie "Het water spiegelt").
 - **Nieuwe vijanden** (`tools/enemies_c64.py`):
   - **zwevende robot:** drijft naar Duke en schiet; bij aanraking ontploft hij;
   - **stekelbom:** doet pijn en ontploft;
@@ -594,7 +594,7 @@ uitvallen:
   frame, en daar is in de VIC-bank geen 1 KB meer voor.
 
 **Nog niet gedaan:**
-- het water spiegelt niet (zie "Het water", onderaan);
+- het water spiegelt nu wel (2026-12-08), maar zonder glinsteren;
 
 ## Level 7 uitgezocht, tools ook voor Windows (2026-12-02)
 
@@ -1483,5 +1483,35 @@ tegel maar een spiegel op het scherm (re-Duke `water.js`): onder elke watercel k
 de 60 regels erboven, omgekeerd en half zo hoog, en om het andere beeld een regel verschoven (het
 glinsteren). Duke en de vijanden spiegelen mee. Op de C64 kan dat alleen als vooraf gemaakte
 tekens van de achtergrond. Maar levels 8, B en C gebruiken al 256 tekens (vóór het samenvoegen 592,
-718 en 504); level 9 heeft er 30 over. Nog niet gedaan.
+718 en 504); level 9 heeft er 30 over. Gedaan: zie "Het water spiegelt" hieronder.
 
+## Het water spiegelt (2026-12-08)
+
+**Wat de pc doet** (re-Duke `engine/water.js`, `1000:0315`): na het tekenen kopieert hij voor elke
+watercel (0x3014) 30 pixelregels, 16 pixels breed. Regel 2 + k van de cel krijgt de regel 1 + 2k
+boven de cel (k = 0..29). Dus de cel zelf (vanaf regel 2) en de cel eronder tonen wat erboven
+staat, omgekeerd en half zo hoog. Om het andere beeld schuift de bron een regel (het glinsteren).
+De watercel ligt in de vloer: Duke loopt erover en ziet de kamer erin gespiegeld.
+
+**Hoe wij het doen:** `pclevel.py` (`Level.water`) bakt die spiegeling in de kaart. Per watercel
+worden twee nieuwe tegels gemaakt (de cel en die eronder) uit de kaarttegels erboven, zonder
+acteurs. Soort en effect (vast, rooster) blijven die van de tegel eronder, dus lopen gaat als
+voorheen. Een acteur onder het water (de lift in level 8) houdt zijn tegel.
+- Spiegeltekens zijn achtergrond: ze mogen samengevoegd worden. De eerste poging telde ze als
+  acteurtekens (8 x zo zwaar), en dan moest de rest van level 8 veel inleveren.
+- Tekens vóór het samenvoegen: level 8 592 → 724, 9 226 → 238 (de slang neemt de laatste 28,
+  dus 228 vrij: 10 samengevoegd), B 718 → 743, C 504 → 546. Tegels: 8 190 → 250, 9 76 → 82,
+  B 256 (al vol, samengevoegd), C 211 → 224. Bestanden blijven onder 8 KB (B: 7761 bytes).
+- Wat het elders kost, cel voor cel vergeleken met de pc: in level 8 staan 316 cellen verder van
+  de pc en 147 dichterbij (vooral één grijze steentextuur), in B 42 cellen verder (één
+  machinetegel), in 9 15 en in C 4. Een lagere weging voor
+  de spiegeltekens spaart de rest maar maakt het water blokkerig; dat was het niet waard.
+- Was eerder fout: de watercellen kregen de tegel van hun linkerbuur. In level B was dat een
+  pilaar (een rij witte strepen), in level 8 bij de lift de liftschacht.
+- Niet nagedaan: het glinsteren (dat vraagt bewegende tekens per watercel, 4 per cel, en er zijn
+  er maar 31) en Duke, vijanden en voorwerpen in de spiegeling (die tekent de pc er live in).
+
+**Getest in VICE:** `:START_LEVEL=12/14/18/20` met `:TX/:TY` op het water en `:HALT_AT=40`:
+de spiegeling staat in alle vier levels goed, Duke staat op de waterbodem
+(`docs/screens/10_level7_water.png`, `11_level11_water.png`). Flowtest en toetsentest goed. De
+kaarten in `docs/niveaus/` zijn opnieuw gemaakt.

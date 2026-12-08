@@ -13,6 +13,7 @@ Wat er gebeurt:
   acteur. Onder een acteur komt de linkerbuur (re-Duke, src/engine/world.js, met uitzonderingen).
 * Acteurs worden tegels (dozen, voorwerpen, sleutel, slot, deur, punten, camera's, de uitgang),
   vijanden (de robots) of verdwijnen (het startpunt wordt de beginplek van Duke).
+* Water (0x3014) spiegelt wat erboven staat, half zo hoog: dat beeld wordt in de kaart gebakken.
 * Elke C64-tegel is 2 x 2 multicolor-tekens: $d021 zwart, $d022 lichtgrijs, $d023 donkergrijs en
   een eigen kleur per teken (0-7). Een teken met alleen zwart en een kleur 0-7 wordt hires.
   Er zijn 256 tekens; te veel tekens worden samengevoegd met het teken dat er het minst van
@@ -423,7 +424,7 @@ class Level:
                     at(x, y, self.tile(("girder",), tile_px(0x2FE0), K_SOLID, fx="grate"))
                     self.girders.append((x + 1, y, xx))
                 elif v in (0x3014, 0x3028, 0x303D, 0x3041):
-                    pass                            # water, windows, Proton's screen
+                    pass                            # water (see water()), windows, Proton's screen
                 elif v == 0x3011:                   # the exit: 2 x 2 from (x, y-1)
                     for k, (dx, dy) in enumerate(((0, -1), (1, -1), (0, 0), (1, 0))):
                         b = res[y + dy][x + dx]
@@ -471,6 +472,38 @@ class Level:
                     self.left_out[LEFT_OUT.get(v, "acteur %04x" % v)] += 1
         for (x, y), k in put.items():
             self.cells[y][x] = k
+        self.water(m, res, put)
+
+    def water(self, m, res, put):
+        """Water (0x3014) mirrors what is above it. The pc copies, after drawing, 30 pixel rows
+        into the water cell (from its row 2) and the cell under it: row 2 + k from the row
+        1 + 2k above the cell, k < 30, 16 pixels wide (re-Duke engine/water.js, 1000:0315).
+        So the scene above, upside down and half as high. Here that is baked into the map:
+        the map's own tiles above (no actors, no sprites), without the one-row shimmer."""
+        def row_px(x, yy):
+            """16 pixels of pixel row yy (from the map's top) in column x"""
+            if yy < 0:
+                return [0] * 16
+            return tile_px(res[yy >> 4][x])[(yy & 15) * 16:(yy & 15) * 16 + 16]
+
+        for y in range(H - 1):
+            for x in range(W):
+                if m[y][x] != 0x3014 or (x, y) in put:
+                    continue
+                top = y * 16
+                for dy, k0 in ((0, 0), (1, 14)):
+                    cy = y + dy
+                    if (x, cy) in put or m[cy][x] >= 0x3000 and dy:
+                        continue                    # an actor under the water keeps its tile
+                    v = res[cy][x]
+                    px = tile_px(v)
+                    first = 2 if dy == 0 else 0     # the water cell keeps its top two rows
+                    for r in range(first, 16):
+                        k = k0 + r - first
+                        px[r * 16:r * 16 + 16] = row_px(x, top - 1 - 2 * k)
+                    kind = K_SOLID if solid(v) else K_AIR
+                    fx = "grate" if solid(v) and grate(v) else "none"
+                    self.cells[cy][x] = self.tile(("water", tuple(px), kind, fx), px, kind, fx=fx)
 
     # -----------------------------------------------------------------------------------------
     def convert(self, budget=256):
@@ -530,8 +563,8 @@ class Level:
                 q = split(t["px"])
                 for c in q:
                     chars[c] = chars.get(c, 0) + use[k]
-                    if k[0] not in ("map", "anim"):
-                        keep.add(c)
+                    if k[0] not in ("map", "anim", "water"):     # the water's mirror image is
+                        keep.add(c)                             # background: it may merge
                 quad[k] = [("c", c) for c in q]
         empty = (bytes(8), 8)
         chars.setdefault(empty, 0)
