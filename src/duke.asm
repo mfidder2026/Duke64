@@ -272,6 +272,7 @@ play: {
         Mark($97)               // level loaded
         jsr actorsInit
         jsr playerInit
+        jsr bonusPay            // the hallway: the bonuses of the level before
         jsr ciaKeys             // keyboard and joystick ports, see screens.asm
         jsr animate
         lda #1
@@ -570,7 +571,6 @@ profAt: .word 0
 #import "actors.asm"
 #import "snakehit.asm"
 #import "talk.asm"
-#import "disk.asm"              // (in the high block until it was full)
 
 // ---------------------------------------------------------------------
 // raster IRQs: under the playfield the HUD and the sound; at the frame
@@ -1287,11 +1287,13 @@ heliR:  HeliRight()             // and its right half
 #import "levels.asm"
 #import "level.asm"
 #import "props.asm"
+#import "disk.asm"
 #import "screens.asm"
 #import "sound.asm"
 #import "colour.asm"
 #import "heli.asm"
 #import "snake.asm"
+#import "bonus.asm"
 .errorif * > $d000, "code and data run into the I/O area: $" + toHexString(*)
 .errorif LVTAB + TABSIZE > HIROWS, "LVTAB runs into the map rows at HIROWS"
 

@@ -25,6 +25,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = os.path.join(ROOT, ".opencode", "skills", "c64-kickassembler")
 HOME = os.path.expanduser("~")
+SIDE = ("help.prg", "order.prg", "badguy.prg", "dukeface.prg")   # written by src/screens.asm
 
 
 def first_file(*paths):
@@ -87,6 +88,12 @@ def main():
         sys.exit("[build] FOUT: KickAss.jar niet gevonden (zet KICKASS_JAR=/pad/naar/KickAss.jar)")
     os.makedirs(out, exist_ok=True)
     prg = os.path.join(out, "duke.prg")
+    # the files of the disk that segments write (outPrg: HELP, ORDER, the faces) land next to
+    # the source; they go to `out`, as build.sh does
+    side = [os.path.join(ROOT, "src", n) for n in SIDE]
+    for f in side:
+        if os.path.exists(f):
+            os.remove(f)
     r = subprocess.run([java, "-jar", jar, "-vicesymbols", "-showmem", "-o", prg, src] + extra,
                        capture_output=True, text=True, errors="replace")
     log = r.stdout + r.stderr
@@ -98,6 +105,9 @@ def main():
         print(line)
     if r.returncode != 0:
         sys.exit("[build] FOUT: Kick Assembler faalde (zie hierboven, of %s)" % os.path.join(out, "kickass.log"))
+    for f in side:
+        if os.path.exists(f):
+            shutil.move(f, os.path.join(out, os.path.basename(f)))
     print("[build] ->", prg, flush=True)
     if alles:
         for step in (["pclevel.py"], ["mkdisk.py", prg]):

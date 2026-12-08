@@ -527,28 +527,37 @@ posAt: {
 }
 
 // ---------------------------------------------------------------------
-// the original intro, straight out of DN1.EXE: the story (two pages)
-// and the keyboard controls
-// the help of the pc (F1 on the title, I in the menu): the story and the
-// keyboard. (The two IMPORTANT INFORMATION pages of the pc are not here.)
-helpPages: {
+// the help of the pc (F1 on the title, I in the menu): the original intro
+// out of DN1.EXE, the story (two pages) and the keyboard controls. The
+// pages come from the disk (HELP). (The two IMPORTANT INFORMATION pages of
+// the pc are not here.)
+helpPages:
         Mark($90)               // the help begins
-        jsr textMode
-        ldx #<story1
-        ldy #>story1
-        jsr print
-        jsr waitKey
+        ldx #F_HELP
+        bne txtPages            // always
+// the two ordering-information pages of the shareware (ORDER)
+orderPages:
+        ldx #F_ORDER
+// a file of text pages (fnTab: X) to PIC: words at its start point at the
+// pages (print), 0 ends them. Each page waits for a key.
+txtPages: {
+        jsr loadNo
+        ldx #0
+pg:     stx tpI
         jsr clrScr
-        ldx #<story2
-        ldy #>story2
+        ldx tpI
+        ldy PIC+1,x
+        beq done
+        lda PIC,x
+        tax
         jsr print
         jsr waitKey
-        jsr clrScr
-        ldx #<controls
-        ldy #>controls
-        jsr print
-        jsr waitKey
-        rts
+        ldx tpI
+        inx
+        inx
+        bne pg
+done:   rts
+tpI:    .byte 0
 }
 clrScr: ldx #0
         lda #$20
@@ -560,6 +569,10 @@ clrScr: ldx #0
         bne !-
         rts
 
+// HELP on the disk: loaded to PIC by txtPages, in the menus, where the
+// map rows and the title's bitmap are free
+.segment HelpFile [start=PIC, outPrg="help.prg"]
+        .word story1, story2, controls, 0
 story1:
         .byte 2, 16, 15
         .text "THE STORY"
@@ -662,6 +675,8 @@ controls:
         .byte 0, 24, 1, 12              // not on the pc: the C64 controls
         .text "C64: JOYSTICK 2 OR CURSORS, SPACE FIRES"
         .byte 0, $ff
+.errorif * > $7200, "HELP runs into the HUD font at $7200"
+.segment Default
 
 // ---------------------------------------------------------------------
 titleScreen: {
@@ -944,13 +959,21 @@ splashText:
 // high block at $e000, see the end of duke.asm. A level puts its tables
 // there; titleLoad (src/disk.asm) then loads it back from the disk ("TITLE").
 .var klaBin = LoadBinary("assets/pc/titel_mix.bin")   // tools/titel_c64.py
-// the faces of the speeches (talk.asm): BADGUY.DN1 and DUKE.DN1
+// the faces of the speeches (talk.asm), BADGUY.DN1 and DUKE.DN1 packed:
+// on the disk as BADGUY and DUKEFACE, which faceLoad (disk.asm) loads
+// over the level's tables at $e000 (between the levels; a level loads
+// its own again)
 .var protonBin = LoadBinary("assets/pc/badguy_mc.bin")
+.segment ProtonFile [start=$e000, outPrg="badguy.prg"]
 picProton:
         .fill protonBin.getSize(), protonBin.get(i)
+.errorif * > picDuke, "BADGUY runs into DUKEFACE"
 .var dukeBin = LoadBinary("assets/pc/duke_mc.bin")
+.segment DukeFile [start=$e900, outPrg="dukeface.prg"]
 picDuke:
         .fill dukeBin.getSize(), dukeBin.get(i)
+.errorif * > $ff00, "DUKEFACE runs into the vectors"
+.segment Default
 
 // ---------------------------------------------------------------------
 // before each level. A new game (level 0) begins as on the pc: Dr. Proton
@@ -1069,20 +1092,9 @@ clLen:  .byte 0
 clCol:  .byte 0
 }
 
-// the two ordering-information pages of the shareware
-orderPages: {
-        jsr textMode
-        ldx #<order1
-        ldy #>order1
-        jsr print
-        jsr waitKey
-        jsr clrScr
-        ldx #<order2
-        ldy #>order2
-        jsr print
-        jsr waitKey
-        rts
-}
+// ORDER on the disk (orderPages), as HELP
+.segment OrderFile [start=PIC, outPrg="order.prg"]
+        .word order1, order2, 0
 order1:
         .byte 1, 10, 7
         .text "ORDERING INFORMATION"
@@ -1172,6 +1184,8 @@ order2:
         .byte 0, 20, 13, 15
         .text "PRESS ANY KEY."
         .byte 0, $ff
+.errorif * > $7200, "ORDER runs into the HUD font at $7200"
+.segment Default
 
 // the hall of fame; without disk saving a list of one
 highPage: {
@@ -1336,6 +1350,10 @@ hiScore: .byte $00, $50, $00            // 5000 to beat
 // the end of episode one, as in DN1.EXE: Dr. Proton flees to the moon,
 // then the "to be continued" page
 ending: {
+        ldx #0                  // both faces first: loading stops the music
+        jsr faceLoad
+        ldx #1
+        jsr faceLoad
         jsr textMode
         lda #SONG_TITLE
         jsr musicStart

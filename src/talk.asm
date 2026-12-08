@@ -410,6 +410,8 @@ say: {
         stx sayP
         sty sayP+1
         sta sayWho
+        tax
+        jsr faceLoad            // from the disk, if it is not at $e000 yet
         jsr textMode
         lda #1                  // irqText leaves the VIC registers alone
         sta picMode

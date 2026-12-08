@@ -81,6 +81,10 @@
 }
 // :GIVE=n  1 red, 2 green, 4 blue, 8 magenta key, 16 the access card,
 // 32 the robohand, 64 the jump boots, 128 the grappling hooks
+// :BONUS=bits: the level bonuses already earned (bonus.asm), e.g. with :START_LEVEL=1
+.function AutoBonus() {
+    .return cmdLineVars.containsKey("BONUS") ? cmdLineVars.get("BONUS").asNumber() : 0
+}
 .macro AutoGive() {
     .var g = cmdLineVars.containsKey("GIVE") ? cmdLineVars.get("GIVE").asNumber() : 0
     lda #g & 15

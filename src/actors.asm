@@ -208,7 +208,13 @@ gameInit: {
         sta score+1
         sta score+2
         sta level
-        sta hookOn              // what Duke finds stays his for the game:
+        sta bonus               // the level bonuses (bonus.asm)
+#if AUTO
+        lda #AutoBonus()        // test builds: :BONUS=bits, paid in the hallway
+        sta bonus
+        lda #0
+#endif
+        sta hookOn             // what Duke finds stays his for the game:
         sta ammoOn              // the hooks, firepower, the robohand, the boots
         sta roboOn
         lda #0                  // (the boots: arcOff)
@@ -273,6 +279,7 @@ ei:     lda eYL,x
         bpl !-
         jsr propsInit
         jsr snakeInit
+        jsr bonusInit
 #if AUTO
         AutoGive()
 #endif
@@ -338,6 +345,7 @@ actorsUpdate: {
         jsr fire
         jsr bullets
         jsr enemies
+        jsr panels              // the hallway's bonus panels: the sprites left over
         jsr boom
         lda dieT
         bne !+
@@ -587,7 +595,12 @@ hk:     .byte 0
 
 // enemy Y is destroyed: the explosion, the points
 killEnemy: {
-        lda eXL,y
+        lda eT,y                // the last purple rabbit: bonus 7
+        cmp #E_RABBIT
+        bne !+
+        ldx #2
+        jsr bonusDec
+!:      lda eXL,y
         sta boomXL
         lda eXH,y
         sta boomXH
@@ -2038,6 +2051,9 @@ heal:   lda health
         bne award
         lda #0
         sta letNext
+        lda bonus               // and bonus 5 in the hallway
+        ora #B_LETTER
+        sta bonus
 big:    sei                     // 10000: the fifth and sixth BCD digits
         sed
         lda score+2
@@ -2156,6 +2172,8 @@ shootTile: {
         lda #$00                // a camera: 100
         ldx #$01
         jsr addScore
+        ldx #0                  // the last one: bonus 1
+        jsr bonusDec
 !:      pla
         jsr setTile             // keeps tx, ty
         ldy ty                  // dynamite: the fuse begins to burn
@@ -2248,7 +2266,9 @@ rocketGo: {
         beq done
 hit:    lda #0                  // T_SKY
         jsr setTile
-done:   lda #$00                // 200
+done:   ldx #1                  // the last one: bonus 4
+        jsr bonusDec
+        lda #$00                // 200
         ldx #$02
         jsr addScore
         lda #SFX_BIG
@@ -2262,6 +2282,9 @@ hurt: {
         lda invT
         ora dieT
         bne no
+        lda bonus               // bonus 2 is lost
+        and #$ff-B_HURT
+        sta bonus
         lda #90
         sta invT
         lda #JTEND              // as on the pc, a hit knocks him out of his jump

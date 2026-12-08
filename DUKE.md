@@ -594,9 +594,7 @@ uitvallen:
   frame, en daar is in de VIC-bank geen 1 KB meer voor.
 
 **Nog niet gedaan:**
-- de gang-bonussen (de springrobot, de ventilatoren, de helikopter en de slang: zie hun eigen
-  stukken);
-- het water spiegelt niet;
+- het water spiegelt niet (zie "Het water", onderaan);
 
 ## Level 7 uitgezocht, tools ook voor Windows (2026-12-02)
 
@@ -1402,3 +1400,88 @@ en B (31,58).
 - flowtest, toetsentest en `build.py --alles`: alles goed.
 - De checker geeft een nieuwe waarschuwing, over `bullets` en `hitSnake` met X. Dat is vals
   alarm: `hitSnake` zet X terug uit `eI`, net als `hitEnemy`.
+
+## Teksten en gezichten van diskette, de gang-bonussen (2026-12-08)
+
+**Geheugen vrijgemaakt.** Wat alleen af en toe nodig is, staat nu op de diskette:
+- `HELP` (het verhaal en de toetsen, 3 pagina's) en `ORDER` (de 2 bestelpagina's). Ze laden naar
+  `$6000`, waar in de menu's niets staat. Het bestand begint met woorden die naar de pagina's
+  wijzen (0 = einde); `txtPages` laadt het en toont de pagina's een voor een.
+- `BADGUY` en `DUKEFACE`, de ingepakte gezichten. Ze laden naar `$e000` en `$e900`, over de
+  tabellen van het vorige level: tussen twee levels is die ruimte vrij, en het volgende level laadt
+  zijn eigen tabellen toch opnieuw. `say` laadt het gezicht als het er nog niet staat. Het einde
+  laadt beide gezichten vóór de muziek begint.
+- `hiNow` (was `titleOk`) zegt wat er op `$e000` staat: 1 de titel, bit 1/2 het gezicht van
+  Proton/Duke, 0 een level. Zo laadt een tweede toespraak niets opnieuw.
+- De vier bestanden zijn segmenten van het programma zelf (`.segment ... [outPrg=...]` in
+  `screens.asm`), dus de labels kloppen vanzelf. Kick Assembler schrijft ze naast de bron (buiten
+  de uitvoermap mag niet, zonder `-afo`). `build.sh` verplaatst vers geschreven prg's naar de
+  uitvoermap; `tools/build.py` doet dat nu ook. `mkdisk.py` neemt ze van naast het prg.
+- `disk.asm` heeft nu één laadroutine met nieuwe poging (`loadRetry`), een LOADING-scherm
+  (`loadScr`) en een namenlijst (`fnTab`, `loadNo`). Tijdens het laden staat het SID-volume op 0,
+  anders blijft de laatste noot hangen (de muziek-IRQ staat dan uit).
+- `disk.asm` staat nu in het blok vanaf `$8000`.
+- Resultaat: het lage blok loopt tot $3d56 (was $3f10), het blok vanaf $8000 tot $b53f (was
+  $cfd4). Er is nu zo'n 680 bytes vrij in het lage blok en 6,8 KB vanaf $8000.
+
+**De gang-bonussen** (re-Duke `behaviour.js`: `BONUS_PANELS`, `trackLevelBonuses`,
+`payHallwayBonuses`). De pc telt ze in het laadpad, als de nieuwe plek oneven is (de gang), en
+betaalt dan uit voor het level ervoor. `bonus` ($6b) heeft een bit per bonus:
+
+| Bonus | Verdiend met | Waar het bit aangaat |
+|---|---|---|
+| 1 | alle camera's kapot | `shootTile` → `bonusDec` |
+| 2 | geen treffer gehad | aan bij de start van een level, `hurt` zet het uit |
+| 3 | alle ACME-borden weg | nooit: ons bord staat stil |
+| 4 | alle raketten kapot | `rocketGo` → `bonusDec` |
+| 5 | D-U-K-E op volgorde | `fxAt`, bij de vierde letter |
+| 6 | de slang weg | `sMove`, als de laatste bol weg is |
+| 7 | alle paarse konijnen kapot | `killEnemy` → `bonusDec` |
+
+- De kop van een levelbestand telt nu de camera's, raketten en konijnen (`hNCam`, `hNRock`,
+  `hNRab`; `HEADSIZE` 35). Konijnen telt hij in de vijandenlijst, want in level 6 vallen er 7 van
+  de 10 af (maximaal 66 vijanden).
+- Zoals op de pc: een level zonder camera's (raketten, slang) laat dat bit staan. Een level zet
+  bonus 2 aan en het konijnenbit uit. De gang betaalt en wist alles behalve bonus 2.
+- De uitbetaling (`bonusPay`, na `playerInit`) volgt de volgorde van de pc: 2, 1, 3, 4, 5, 6, 7.
+  Per bonus 10000, zonder geluid, en een bord.
+- **Het bord.** Op de pc is het 32 x 16 pixels (`numbers.dn1`, tegels 14-41): een grijze doos met
+  een gele rand, BONUS in groen, het cijfer in cyaan, 10000 in wit, knipperend naar lichtgrijs.
+  De tekst staat precies in kolom 4-27, dus in de 24 pixels van één sprite. Wij nemen die tekst
+  1-op-1 over, met de rand boven en onder als lijn. Eén kleur (hires), die knippert wit/lichtgrijs.
+  `pclevel.py` (`panel_frames`) zet de zeven borden in het gangbestand, op de rij-plekken van
+  `JUMPSPR`: in de gang is daar plaats.
+- Plaats: de linkerhelft van het pc-bord staat op Duke's x + 32 (wij: px + 25, want onze x is zijn
+  linkerrand + 11, de tekst begint in kolom 4). De y is (Duke's pc-y - 29) op een rij, + 96: twee
+  rijen onder zijn voeten. Elk volgend bord 32 pixels lager. Ze stijgen 1 pixel per pc-beeld
+  (4 van ons) en leven 700 pc-beelden.
+- Sprites: na de vijanden nemen ze de vrije plekken (3-6). In de gang zijn er geen vijanden, dus
+  passen er 4 tegelijk in beeld; zijn er meer, dan om de beurt.
+- Testbouw: `:BONUS=bits` zet de bonussen vooraf, bijvoorbeeld `:START_LEVEL=1 :BONUS=27`.
+
+**Getest in VICE:**
+- `:START_LEVEL=1 :BONUS=27`: 040000, borden 2, 1, 4, 5 van boven naar beneden, ze stijgen en
+  knipperen. `:BONUS=127`: 070000, zeven borden, nooit meer dan vier tegelijk in beeld.
+- Bonus 2 echt: `:PAT=7 :TX=81 :TY=38` loopt de uitgang van level 1 in. In de gang 010000 en
+  het bord BONUS 2.
+- Bonus 4: `:PAT=13 :GIVE=64 :TX=14 :TY=43 :START_LEVEL=10`, de teller van de raketten op 1
+  gezet: hij gaat naar 0 en `bonus` wordt $0a.
+- Bonus 1: `:PAT=10 :TX=78 :TY=49 :START_LEVEL=2` (twee camera's op rij 49), teller op 2 gezet:
+  200 punten, teller 0, `bonus` $03.
+- Bonus 7: `:PAT=10 :TX=42 :TY=55 :START_LEVEL=16` (het enige konijn van level A): `bonus` $42.
+- Bonus 6: de slangtest van level 5 geeft 019000 en `bonus` $20 (bonus 2 is weg: de slang raakte
+  Duke).
+- Bonus 5 (de letters) is niet in VICE nagespeeld; de code is drie regels naast de bestaande
+  10000.
+- Help-, bestel- en eindschermen (`:SCREEN=7`, `:SCREEN=6`) en flowtest (gezichten, F1-verhaal,
+  titel na game over): goed. Toetsentest goed. `build.py` zet de vier bestanden in zijn
+  uitvoermap.
+- Grootste testbouwen: AUTO+PROFILE `:PAT=19` tot $3e3d, AUTO+VERIFY+MARKS tot $3e38 en $b55e.
+
+**Het water** (pc 0x3014, levels 8, 9, B en C: 85, 22, 24 en 31 cellen). Op de pc is het geen
+tegel maar een spiegel op het scherm (re-Duke `water.js`): onder elke watercel komen 30 regels uit
+de 60 regels erboven, omgekeerd en half zo hoog, en om het andere beeld een regel verschoven (het
+glinsteren). Duke en de vijanden spiegelen mee. Op de C64 kan dat alleen als vooraf gemaakte
+tekens van de achtergrond. Maar levels 8, B en C gebruiken al 256 tekens (vóór het samenvoegen 592,
+718 en 504); level 9 heeft er 30 over. Nog niet gedaan.
+

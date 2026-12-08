@@ -46,7 +46,7 @@
 .const FX_FAN       = 44
 .const LVLOAD    = $6000    // where a level file loads
 .const LVMAX     = $2000    // its largest size
-.const HEADSIZE  = 32
+.const HEADSIZE  = 35
 .const TABSIZE   = $0b80    // the tables (unpacked to LVTAB)
 .const TB_COL    = $0000
 .const TB_TL     = $0100

@@ -38,7 +38,7 @@ PC = os.path.join(ROOT, "pc-original")
 W, H = 128, 90
 NAMES = "0123456789abc"         # WORLDAL1..9, A, B, C
 # the level file (src/level.asm, levelFile): a header, then four LZ streams
-LVLOAD, LVMAX, HEADSIZE = 0x6000, 0x2000, 32
+LVLOAD, LVMAX, HEADSIZE = 0x6000, 0x2000, 35
 TB = {"COL": 0x000, "TL": 0x100, "TR": 0x200, "BL": 0x300, "BR": 0x400, "KIND": 0x500, "FX": 0x600,
       "SHOT": 0x700, "AFTER": 0x800, "ROWIX": 0x900, "EN": 0x960, "LIFTX": 0xAC0, "LIFTY": 0xAD0,
       "FLAME": 0xAE0, "FANX": 0xB70, "FANY": 0xB78, "SNAKE": 0xABE}
@@ -101,6 +101,25 @@ def load_tiles():
 
 
 TILES = load_tiles()
+
+
+def panel_frames():
+    """The seven "BONUS n 10000" panels of the hallway (numbers.dn1 tiles 14-41: per bonus a left and
+    a right half, bright and dim): one hires sprite each (7 x 64 bytes), its colour blinks instead of
+    the tiles. The pc panel is 32 x 16 pixels; its text lies exactly in columns 4-27, the sprite's 24.
+    The box's top and bottom border become lines; its sides and grey inside are left out."""
+    out = b""
+    for n in range(1, 8):
+        left = TILES[BASE["NUMBERS"] + 14 + (n - 1) * 4][0]
+        right = TILES[BASE["NUMBERS"] + 16 + (n - 1) * 4][0]
+        for y in range(21):
+            bits = 0
+            for x in range(4, 28):
+                v = (left if x < 16 else right)[y * 16 + x % 16] if y < 16 else 0
+                bits = bits << 1 | (y in (0, 1, 14, 15) or v in (0xA, 0xB, 0xF))
+            out += bytes([bits >> 16, bits >> 8 & 255, bits & 255])
+        out += b"\0"
+    return out
 
 
 def solid(v):
@@ -182,6 +201,8 @@ ENEMY_DY = {7: -1, 9: -1, 10: -1, 11: -1, 12: -1, 13: -1, 14: -1}
 APART_BIN = os.path.join(ROOT, "src", "gen", "apart.bin")    # their frames (tools/enemies_c64.py)
 PROTON = 12                     # Dr. Proton: his frames take the last two map row slots (BOSSSPR)
 JUMPER = 13                     # the jumping robot: its frames take the three slots before (JUMPSPR)
+RABBIT = 9                      # the purple rabbit: all of them shot is bonus 7 (the header counts them)
+HALLWAY = 2                     # WORLDAL2: its file carries the bonus panels (panel_frames) in JUMPSPR
 HELI = 14                       # the helicopter: its sprites are in the program
 LEFT_OUT = {0x3001: "lift",
             0x3019: "instortende brug (vaste planken)", 0x302A: "ACME-bord (staat stil)",
@@ -222,6 +243,7 @@ class Level:
         self.lifts = []         # (x, y): where each lift rests
         self.teles = []         # (x, y, code): the cell Duke stands in to teleport
         self.rockets = []       # (x, y): a rocket's lowest cell
+        self.cams = 0           # security cameras (0x3024): all of them shot is bonus 1
         self.flames = []        # (x, y, direction, 3 background tiles, 3 flame tiles)
         self.girders = []       # (first col, row, end col): the red girder the robohand slot lays
         self.fans = []          # (x, y, blows right): a fan's lower cell
@@ -319,6 +341,7 @@ class Level:
                 elif v in ENEMY:
                     self.enemies.append((ENEMY[v], x, y, v))
                 elif v == 0x3024:                   # camera: shoot it, 100 points
+                    self.cams += 1
                     at(x, y, self.tile(("cam", bgv), over(self.under(bgv), "ANIM4", 9), fx="camera",
                                        shot=self.plain(bgv)))
                 elif v == 0x3058:
@@ -696,7 +719,8 @@ class Level:
         path = bytes(v & 255 for v in SNAKE_DX + SNAKE_DY)
         for has, slot, data in ((self.snakes, NROWSLOTS - 6, path),
                                 (any(e[0] == JUMPER for e in en), NROWSLOTS - 5, apart[256:640]),
-                                (any(e[0] == PROTON for e in en), NROWSLOTS - 2, apart[:256])):
+                                (any(e[0] == PROTON for e in en), NROWSLOTS - 2, apart[:256]),
+                                (self.n == HALLWAY, NROWSLOTS - 5, panel_frames())):
             if has:
                 if len(rowdata) > slot * 128:
                     problems.append("%d rijen: de rijplek %d is niet vrij" % (len(stored), slot))
@@ -728,6 +752,9 @@ class Level:
         head[28:32] = bytes([gx, gy, ge, self.num[("girder",)] if self.girders else 0])
         if len(self.girders) > 1:
             problems.append("meer dan een robohand-balk")
+        # the level bonuses (actorsInit): how many cameras, rockets and rabbits there are to destroy
+        head[32:35] = bytes([min(self.cams, 255), min(len(self.rockets), 255),
+                             sum(1 for e in en if e[0] == RABBIT)])
         data = bytes(head) + b"".join(blocks)
         if len(data) > LVMAX:
             problems.append("levelbestand %d bytes, de buffer is %d" % (len(data), LVMAX))

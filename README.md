@@ -12,8 +12,9 @@ progress of the port is in [DUKE.md](DUKE.md).
 | Part | State |
 |------|-------|
 | Start-up as on the PC: Apogee box, title picture (`DN.DN1`, F1 = story), main menu in the PC's red box | done (`src/talk.asm`, `src/screens.asm`); see DUKE.md for the small differences |
-| A new game: Dr. Proton (`BADGUY.DN1`) and Duke (`DUKE.DN1`) speak, the text in a box on the picture | done; the ending of episode 1 uses the faces too |
-| Help (story, keys), ordering, credits, high score, intermezzo messages | texts from `DN1.EXE`; the two IMPORTANT INFORMATION help pages are missing |
+| A new game: Dr. Proton (`BADGUY.DN1`) and Duke (`DUKE.DN1`) speak, the text in a box on the picture | done; the ending of episode 1 uses the faces too. The faces come from the disk (`BADGUY`, `DUKEFACE`) |
+| Help (story, keys), ordering, credits, high score, intermezzo messages | texts from `DN1.EXE`; the help and ordering pages come from the disk (`HELP`, `ORDER`); the two IMPORTANT INFORMATION help pages are missing |
+| Level bonuses | the PC's seven: all cameras, no hit taken, all rockets, D-U-K-E in order, the snake, all purple rabbits (the ACME signs stand still here, so bonus 3 cannot be earned). The hallway after the level pays 10000 each, and each "BONUS n 10000" panel rises from under Duke, blinking (`src/bonus.asm`) |
 | Duke | the PC sprites (`MAN0`-`MAN3`), converted by `tools/duke_c64.py`: colours and shape as close as a multicolor sprite allows |
 | Scroll engine, physics, HUD, sound | working, at 50 frames per second; the jump is the PC's (its arc table and fall, 4 C64 frames per PC frame), so it goes as high and as far as on the PC |
 | Level 1 (`WORLDAL1.DN1`, 128 x 90 tiles) | playable: the PC map and tiles (`tools/pclevel.py`), boxes and items, the red key, lock and doors, cameras, spikes, the exit |
@@ -70,7 +71,7 @@ The tools and paths are in [AGENTS.md](AGENTS.md). From this folder:
 S="$HOME/Development/Duke64/.opencode/skills/c64-kickassembler"
 "$S/build.sh" src/duke.asm          # syntax check + assemble -> build/duke.prg, build/duke.vs
 python3 tools/pclevel.py            # the PC levels -> build/levels/l1.prg ... lc.prg
-python3 tools/mkdisk.py             # the disk: build/duke.d64 (DUKE, TITLE, L1 ... LC)
+python3 tools/mkdisk.py             # the disk: build/duke.d64 (DUKE, TITLE, HELP, ORDER, BADGUY, DUKEFACE, L1 ... LC)
 python3 tools/flowtest.py           # play the whole game flow in VICE and check every step
 ```
 
@@ -133,14 +134,18 @@ the recipes for the lock, exit, bridge, lift, dynamite, profile and halt tests.
 | `$0400-$07ff` | the level's moving characters (`LVANIM`) |
 | `$080d-$3fff` | code |
 | `$4000-$5fff` | VIC bank 1: the level's charset (from its file), two screens, Duke (16 frames + 16 jeans), enemies (the helicopter's halves at `$5ac0` and `$5fc0`), at `$5f00` the bullet and explosion |
-| `$6000-$7fff` | VIC bank 1, built while running: the level file loads here; then map rows, HUD font and sprites, text font (map rows while playing). The title picture's bitmap is unpacked here too, so `levelLoad` and `fontInit` rebuild it. The last six map-row slots are left free in a level that needs them, and its file fills them: the snake's path and variables (`SNAKEMEM`, `$7d00`), the jumping robot's frames (`JUMPSPR`, `$7d80`) and Dr. Proton's (`BOSSSPR`, `$7f00`). |
-| `$8000-$cfff` | more code, the level order and texts, text screens, music |
+| `$6000-$7fff` | VIC bank 1, built while running: the level file loads here; then map rows, HUD font and sprites, text font (map rows while playing). The title picture's bitmap is unpacked here too, so `levelLoad` and `fontInit` rebuild it. In the menus the help and ordering pages load to `$6000`. The last six map-row slots are left free in a level that needs them, and its file fills them: the snake's path and variables (`SNAKEMEM`, `$7d00`), the jumping robot's frames (`JUMPSPR`, `$7d80`) and Dr. Proton's (`BOSSSPR`, `$7f00`); the hallway puts its seven bonus panels in `JUMPSPR`. |
+| `$8000-$cfff` | more code, the level order and texts, text screens, music (to about `$b540`: some 6.8 KB free) |
 | `$d000-$dfff` | RAM under the I/O: the level's packed map, read with `$01 = $34` |
-| `$e000-$fff9` | RAM under the KERNAL (switched off): the packed title picture at the start; while playing the level's tables (`LVTAB`) and map rows. After a game the title is loaded back from the disk. |
+| `$e000-$fff9` | RAM under the KERNAL (switched off): the packed title picture at the start; while playing the level's tables (`LVTAB`) and map rows. Before a speech the faces load here (`$e000`, `$e900`), after a game the title (`hiNow` says what is there). |
 
 The map is 128 x 90 tiles of one byte, in rows of 128 bytes wherever there is room (`mapLo`/`mapHi`
 per row); empty rows and rows that never change share one. `src/disk.asm` loads a level file
-(`tools/pclevel.py`) with the KERNAL and unpacks its blocks (LZ, `tools/lzpack.py`).
+(`tools/pclevel.py`) with the KERNAL and unpacks its blocks (LZ, `tools/lzpack.py`). The files that
+are only needed now and then (the help and ordering pages, the two faces) are segments of the
+program itself: Kick Assembler writes them as `help.prg`, `order.prg`, `badguy.prg` and
+`dukeface.prg` next to `duke.prg`, and `tools/mkdisk.py` puts them on the disk. While the KERNAL
+loads, the SID's volume is 0, so no note hangs on.
 
 **Scrolling.** The playfield is 38 x 21 characters of multicolor tiles (2 x 2 characters each),
 scrolled smoothly with `$d016`/`$d011` in all directions. When the camera crosses a character,
@@ -171,7 +176,8 @@ for the key to be released before they take the next press.
 **Sprites.** Slot 0 is Duke's body (multicolor: yellow hair, light red skin, light grey gun),
 slot 7 his jeans (hires, blue), each with its own x per frame; both are made from the PC's
 `MAN*.DN1` by `tools/duke_c64.py` (`src/gen/duke.asm`). Slots 1-2 are his bullets, 3-6 the
-enemies (they take turns when there are more; a helicopter takes two); explosions borrow slot 7. Under the playfield an IRQ
+enemies (they take turns when there are more; a helicopter takes two), then the hallway's bonus
+panels; explosions borrow slot 7. Under the playfield an IRQ
 reuses all 8 sprites for the HUD: 2 lines of 24 characters.
 
 **PAL and NTSC.** At the start `ntscCheck` looks for raster line 264, which only PAL has. An NTSC
@@ -197,7 +203,8 @@ level 1: a quiet scene runs 50.9 game frames a second on both; walking and shoot
 | `src/levels.asm` | the level order, names, texts, map-row slots (`src/gen/fx.asm` is made by `tools/pclevel.py`) |
 | `src/level.asm` | unpacking a level (LZ), the map rows, changing tiles, moving characters |
 | `src/props.asm` | the collapsing bridge, lifts, flamethrowers, dynamite |
-| `src/disk.asm` | loading a level (and the title) from the disk |
+| `src/disk.asm` | loading from the disk: a level, the title, the text pages, the faces |
+| `src/bonus.asm` | the level bonuses: what earns them, the payment in the hallway, the rising panels |
 | `src/screens.asm` | the order of the game and all text screens, title picture, key input |
 | `src/talk.asm` | the PC's red box (text mode and bitmap), the speeches with the faces |
 | `src/sound.asm` | music player, sound effects, the tunes |

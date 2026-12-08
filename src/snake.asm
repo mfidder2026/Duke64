@@ -143,6 +143,9 @@ sMove: {
         bne !-
         dex
         stx lvSnake
+        lda bonus               // and bonus 6 in the hallway
+        ora #B_SNAKE
+        sta bonus
         jmp fxAt.big
 no:     rts
 }

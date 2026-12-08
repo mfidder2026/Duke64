@@ -7,6 +7,10 @@ Op de diskette:
   DUKE    het spel (build/duke.prg), het eerste bestand: LOAD"*",8,1 of autostart
   TITLE   het ingepakte titelplaatje, laadadres $e000 (src/disk.asm laadt het terug als
           een level het overschreven heeft)
+  HELP, ORDER       de tekstpagina's van het menu (F1/I en O), laadadres $6000
+  BADGUY, DUKEFACE  de gezichten van Dr. Proton en Duke, laadadres $e000 en $e900
+                    (deze vier schrijft Kick Assembler zelf: segmenten in src/screens.asm;
+                    ze staan naast het prg, anders in build/)
   L1..LC  de levels van de pc (tools/pclevel.py: build/levels/l1.prg ... lc.prg), laadadres $6000
 c1541 komt uit VICE: de omgevingsvariabele C1541, anders naast $VICE (x64sc), anders de
 VICE-map op de Mac, anders c1541 op het PATH (Windows: c1541.exe).
@@ -46,6 +50,13 @@ def main():
     data = open(os.path.join(ROOT, "assets", "pc", "titel_mix.bin"), "rb").read()
     open(title, "wb").write(bytes([0x00, 0xE0]) + data)
     args = [C1541, "-format", "duke nukum,dn", "d64", out, "-write", prg, "duke", "-write", title, "title"]
+    for n in ("help", "order", "badguy", "dukeface"):
+        f = os.path.join(os.path.dirname(prg), n + ".prg")
+        if not os.path.exists(f):
+            f = os.path.join(ROOT, "build", n + ".prg")
+        if not os.path.exists(f):
+            sys.exit("ontbreekt: %s.prg (Kick Assembler schrijft het naast duke.prg)" % n)
+        args += ["-write", f, n]
     for c in NAMES:
         lv = os.path.join(ROOT, "build", "levels", "l%s.prg" % c)
         if not os.path.exists(lv):
