@@ -59,6 +59,9 @@
     } else .if (PAT == 22) {        // level 4 (file 4), :START_LEVEL=4: one jump firing at the helicopter
         // (26,4) as it comes (2-3 hits); over him it dives onto him and climbs out again
         .byte 30,$ff, 8,$ee, 40,$ef, 255,$ff, 255,$ff, 255,$ff
+    } else .if (PAT == 23) {        // level 1, :TX=52 :TY=29: beside the ACME sign (50,25), a step left,
+        // stand while it rattles, fire left as it falls past his gun (500; two bullets at most)
+        .byte 30,$ff, 3,$fb, 72,$ff, 120,$ef, 255,$ff
     } else {                        // 5 and others: stand still
         .byte 255,$ff
     }

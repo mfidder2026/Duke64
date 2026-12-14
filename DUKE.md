@@ -320,7 +320,8 @@ pc en zoals de C64 het tekent.
 - **Uitgang:** 2 x 2 tegels.
 - **Punten die prikken en de blauwe reactor:** doen pijn.
 - **Vijanden:** zie "Vijanden van level 1" hieronder.
-- **Nog niet in de motor:** de springrobot (2 x 3 tegels) en het ACME-bord (valt niet).
+- **Nog niet in de motor:** de springrobot (2 x 3 tegels) en het ACME-bord (valt niet). Allebei
+  later gedaan: zie "De springrobot" en "Het ACME-bord valt".
   Brug, liften, vlammenwerpers, dynamiet en vijandschoten: zie "Level 1 compleet" hieronder.
 - Na level 1 volgt nu het einde van de aflevering (`NLEVELS = 1`).
 
@@ -1432,7 +1433,7 @@ betaalt dan uit voor het level ervoor. `bonus` ($6b) heeft een bit per bonus:
 |---|---|---|
 | 1 | alle camera's kapot | `shootTile` → `bonusDec` |
 | 2 | geen treffer gehad | aan bij de start van een level, `hurt` zet het uit |
-| 3 | alle ACME-borden weg | nooit: ons bord staat stil |
+| 3 | alle ACME-borden weg | `killEnemy` en `signGone` → `bonusDec` (sinds "Het ACME-bord valt") |
 | 4 | alle raketten kapot | `rocketGo` → `bonusDec` |
 | 5 | D-U-K-E op volgorde | `fxAt`, bij de vierde letter |
 | 6 | de slang weg | `sMove`, als de laatste bol weg is |
@@ -1550,3 +1551,53 @@ de 312 rasterlijnen. Met kopiëren is het 290 (`-define AUTO -define PROFILE :ST
 ook), zes screenshots met `mechtest.py --shot`: op het water zijn screenshot 0 en 2 gelijk, 1 en 3
 ook, en 0 en 1 verschillen (de beide beelden). Flowtest, toetsentest en de slot-en-deurtest goed;
 `levelcheck.py` voor 8, 9, B en C. De kaarten in `docs/niveaus/` zijn opnieuw gemaakt.
+
+## Het ACME-bord valt (2026-12-14)
+
+Het ACME-bord (0x302A, 2 x 1 tegels) hing tot nu toe stil in de kaart, als tegels. Daardoor was
+bonus 3 (alle borden weg) nooit te halen. Het zit in 9 van de 12 kaarten: level 1 heeft er 5,
+level 6 en B elk 12.
+
+**Wat de pc doet** (re-Duke `behaviour.js`, 0x302a):
+- Het hangt tot Duke eronder komt: zijn x (in stappen van 8 px) ligt tussen die van het bord - 1
+  en + 3, en zijn bovenkant ligt 1 tot 7 rijen lager.
+- Dan rammelt het 14 pc-beelden lang (teller 2-15): om het andere beeld een pixel lager.
+- Vanaf teller 16 valt het, 12 px per pc-beeld (3 px per beeld van ons).
+- Staat er iets onder, dan breekt het (puin, geen punten). Vallend doet het pijn bij aanraken, en
+  een schot geeft 500 punten.
+- Bonus 3: alle borden weg, of ze nu geschoten zijn of gebroken.
+
+**Hoe wij het doen:**
+- Een hangend bord blijft twee tegels in de kaart. Daarom flikkert een rij borden niet. Het is
+  ook een vijand, `E_SIGN` (15), die zolang `eK` 0 is niets tekent, niets raakt en niet geraakt
+  kan worden.
+- `signMove` (src/actors.asm) kijkt elk pc-beeld (`eA` & 3) of Duke eronder staat. Zo ja, dan
+  worden de twee tegels hun achtergrond (`lvAfter`, via `setTile`) en neemt de sprite het over.
+- Rammelen: `eK` 1-14, een pixel op en neer. Elk pc-beeld kijkt `signLands` of er onder het bord
+  iets is waar je op kunt staan (`standOn`, beide kolommen). Vanaf `SIGNFALL` (15) valt het 3 px
+  per beeld. Landt het, dan ontploft het (`signGone`: geen punten, wel `bonusDec`).
+- Pas als het valt, doet het pijn (`touch`) en komt het in `cand` voor `hitEnemy`. Een schot:
+  `killEnemy`, 500 punten (`ptsHi` $05) en ook `bonusDec`.
+- Het beeld: `tools/enemies_c64.py` maakt een sprite van 24 x 16 uit de kolommen 4-27 van het
+  pc-bord (`apart.bin` vanaf 640). De doos krijgt de kleur donkergrijs (11), zoals de bordtegels.
+  Met een doorzichtige doos vielen de gele letters weg tegen een geel platform erachter.
+- Het spritebeeld moet ergens staan waar de VIC het ziet, en `$5400-$5aff` is vol. Daarom zet
+  `pclevel.py` het in een rijplek die het level vrijlaat: de hoogste vrije van de laatste 16 (die
+  de VIC ziet). Dat is `$7f80` in de meeste levels, en `$7c80` in level B (daar zit Dr. Proton op
+  `$7f00`). De kop krijgt twee bytes: `hNSign` (het aantal borden) en `hSignP` (het spritebeeld).
+  `HEADSIZE` is nu 38. `levelFile` (src/disk.asm) zet `hSignP` in `eFrm` + `E_SIGN`.
+- Bonus 3 werkt als de camera's: `bnLeft` + 3 = `hNSign`, en een level met borden zet het bit
+  `B_SIGN` uit bij de start.
+
+**Getest in VICE** (`-define AUTO`, level 1, het bord op (50,25)):
+- `:PAT=12 :TX=50 :TY=29`: de tegels worden achtergrond, het bord rammelt (`eYL` 144/145), valt
+  op Duke (health 8 naar 7) en ontploft op de vloer.
+- `:PAT=23 :TX=52 :TY=29` (nieuw patroon): Duke staat ernaast en schiet naar links als het bord
+  langs zijn geweer valt. Score 000500. Let op: Duke heeft maar twee kogels tegelijk. Schiet hij te
+  vroeg, dan zijn ze allebei al ver weg als het bord voorbij komt.
+- Flowtest, toetsentest en de slot-en-deurtest goed.
+- `levelcheck.py` voor alle levels met borden: 1 (89/89), 3 (46/53), 5 (43/53), 6 (198/198),
+  7 (44/48), 8 (74/84), 9 (58/61), A (32/42), B (101/101, Dr. Proton bereikbaar). Overal is de
+  uitgang bereikbaar; 1, 3 en 5 zijn naast de vorige commit gelegd en gelijk.
+- Niet gedaan zoals op de pc: een vallend bord dat uit beeld raakt, verdwijnt daar. Hier blijft
+  het staan (vijanden ver van de camera bewegen niet) en valt verder als Duke terugkomt.

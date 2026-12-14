@@ -59,8 +59,12 @@ JUMP = ("JUMP", [["/"] + [[("ANIM0", t[2 * r]) if t[2 * r] is not None else None
                            ("ANIM0", t[2 * r + 1]) if t[2 * r + 1] is not None else None] for r in range(3)]
                  for t in JUMP_T])
 JUMP_HIT = (0, 1, 3, 4)             # the frames on the ground: the hitbox
+# the ACME sign (0x302A, OBJECT1 33-34): 32 x 16 on the pc, its middle 24 columns (the letters and
+# the inside of its box) make one sprite. It falls when Duke is under it (actors.asm signMove)
+SIGN = ("SIGN", [[("OBJECT1", 33), ("OBJECT1", 34)]])
+SIGN_X0 = 4                         # the pc columns 4-27
 # apart: name -> (its constant, its frames are shown twice as high); their bytes go to APART_BIN
-APART = {"PROTON": ("BOSS", False), "JUMP": ("JUMP", True)}
+APART = {"PROTON": ("BOSS", False), "JUMP": ("JUMP", True), "SIGN": ("SIGN", False)}
 APART_BIN = os.path.join(ROOT, "src", "gen", "apart.bin")
 # the helicopter, 4 x 2 tiles (re-Duke behaviour.js 0x3022, heliCells): level, the rotor of
 # [0x6F1] 0 and 1 (ANIM3 40-47) over the body (ANIM3 24-27). 64 x 32 to 48 x 21: two sprites side
@@ -130,11 +134,17 @@ def main():
     apart_asm = {n: [] for n in APART}
     preview = []
     first = 0
-    for name, frames in TYPES + [BOSS, JUMP]:
+    for name, frames in TYPES + [BOSS, JUMP, SIGN]:
         boss = name in APART
         tall = boss and APART[name][1]
-        pcs = [frame_px(t) for t in frames]
+        pcs = [frame_px(t, 32)[:21] for t in frames] if name == "SIGN" else [frame_px(t) for t in frames]
+        if name == "SIGN":
+            pcs = [[r[SIGN_X0:SIGN_X0 + 24] for r in p] for p in pcs]
         own = min(range(1, 16), key=lambda c: sum(encode(p, c)[1] for p in pcs))
+        if name == "SIGN":
+            own = 11                    # its box dark grey, as the sign's tiles: else the box is
+                                        # see-through and its letters vanish on a yellow platform
+            pcs = [[[c if c is not None else 0 for c in r] for r in p] for p in pcs]
         mcs = [encode(p, own)[0] for p in pcs]
         hit = [mcs[i] for i in JUMP_HIT] if tall else mcs
         xs = [x for m in mcs for r in m for x, v in enumerate(r) if v]

@@ -39,7 +39,7 @@ PC = os.path.join(ROOT, "pc-original")
 W, H = 128, 90
 NAMES = "0123456789abc"         # WORLDAL1..9, A, B, C
 # the level file (src/level.asm, levelFile): a header, then four LZ streams
-LVLOAD, LVMAX, HEADSIZE = 0x6000, 0x2000, 36
+LVLOAD, LVMAX, HEADSIZE = 0x6000, 0x2000, 38
 TB = {"COL": 0x000, "TL": 0x100, "TR": 0x200, "BL": 0x300, "BR": 0x400, "KIND": 0x500, "FX": 0x600,
       "SHOT": 0x700, "AFTER": 0x800, "ROWIX": 0x900, "EN": 0x960, "LIFTX": 0xAC0, "LIFTY": 0xAD0,
       "FLAME": 0xAE0, "FANX": 0xB70, "FANY": 0xB78, "SNAKE": 0xABE}
@@ -51,6 +51,10 @@ MAXSLOT, MAXEN, MAXLIFT, NROWSLOTS = 31, 66, 16, 96
 ANIMMAX, MAXWAT = 1024, 64
 WATW = 3.0                      # a shimmering character weighs 3 times (it then costs level 8 some
                                 # detail elsewhere, the others hardly any)
+# where the map rows go (src/duke.asm rowSlots): the VIC sees the first 40 and the last 16
+ROWSLOTS = ([a for a in range(0x6000, 0x7200, 0x80)] + [a for a in range(0x7600, 0x7800, 0x80)] +
+            [a for a in range(0xEB80, 0xFF80, 0x80)] + [a for a in range(0x7800, 0x8000, 0x80)])
+assert len(ROWSLOTS) == NROWSLOTS
 MAXHELI = 3                     # helicopters, besides the MAXEN others (src/level.asm: their own places)
 MAXFAN = 8                      # fans: per fan its column (+128: it blows to the right) and row
 # the snake (0x3013): its balls are characters, the last SNAKEN of the charset (7 frames of the
@@ -211,8 +215,11 @@ JUMPER = 13                     # the jumping robot: its frames take the three s
 RABBIT = 9                      # the purple rabbit: all of them shot is bonus 7 (the header counts them)
 HALLWAY = 2                     # WORLDAL2: its file carries the bonus panels (panel_frames) in JUMPSPR
 HELI = 14                       # the helicopter: its sprites are in the program
+SIGN = 15                       # the ACME sign (0x302A): its tiles hang in the map, when Duke is
+                                # under it they become background and it falls as a sprite
+                                # (actors.asm signMove); its frame in a free row slot (sign_slot)
 LEFT_OUT = {0x3001: "lift",
-            0x3019: "instortende brug (vaste planken)", 0x302A: "ACME-bord (staat stil)",
+            0x3019: "instortende brug (vaste planken)",
             0x3025: "bruine punten (onschadelijk)"}
 
 # the background under an actor cell (re-Duke world.js PATCH): default the left neighbour
@@ -445,10 +452,11 @@ class Level:
                         b = res[y + dy][x]
                         at(x, y + dy, self.tile(("reactor", b), over(self.under(b), "OBJECT1", 40), fx="hurt"))
                 elif v == 0x302A:                   # ACME sign, 2 x 1: hangs in a wall or under a
-                    for dx in (0, 1):               # ceiling, solid as the map under it says
-                        b = res[y][x + dx]
+                    for dx in (0, 1):               # ceiling, solid as the map under it says; it
+                        b = res[y][x + dx]          # falls: then the background (after)
                         at(x + dx, y, self.tile(("acme", dx, b), over(self.under(b), "OBJECT1", 33 + dx),
-                                                self.tiles[self.plain(b)]["kind"]))
+                                                self.tiles[self.plain(b)]["kind"], after=self.plain(b)))
+                    self.enemies.append((SIGN, x, y, v))
                 elif v == 0x3019:                   # bridge: planks to the right over the gap
                     xx = x
                     while xx < W and (xx == x or not solid(res[y][xx])):
@@ -714,7 +722,8 @@ class Level:
         else:
             problems_heli = None
         if len(en) - len(heli[:MAXHELI]) > MAXEN:       # too many: keep an even spread, but
-            must = [i for i, e in enumerate(en) if e[0] in (PROTON, JUMPER)]    # all the big ones
+            must = [i for i, e in enumerate(en) if e[0] in (PROTON, JUMPER, SIGN)]    # all the big ones
+                                                                                    # and the signs
             rest = [i for i, e in enumerate(en) if i not in must and e[0] != HELI]
             k = MAXEN - len(must)
             keep = set(must) | {rest[round(j * len(rest) / k)] for j in range(k)}
@@ -781,14 +790,27 @@ class Level:
         rowdata = b"".join(stored) + bytes(128)         # and the shared empty row (all 0)
         apart = open(APART_BIN, "rb").read()
         path = bytes(v & 255 for v in SNAKE_DX + SNAKE_DY)
-        for has, slot, data in ((self.snakes, NROWSLOTS - 6, path),
-                                (any(e[0] == JUMPER for e in en), NROWSLOTS - 5, apart[256:640]),
-                                (any(e[0] == PROTON for e in en), NROWSLOTS - 2, apart[:256]),
-                                (self.n == HALLWAY, NROWSLOTS - 5, panel_frames())):
-            if has:
-                if len(rowdata) > slot * 128:
-                    problems.append("%d rijen: de rijplek %d is niet vrij" % (len(stored), slot))
-                rowdata = rowdata.ljust(slot * 128, b"\0") + data
+        extra = [(slot, data) for has, slot, data in (
+            (self.snakes, NROWSLOTS - 6, path),
+            (any(e[0] == JUMPER for e in en), NROWSLOTS - 5, apart[256:640]),
+            (any(e[0] == PROTON for e in en), NROWSLOTS - 2, apart[:256]),
+            (self.n == HALLWAY, NROWSLOTS - 5, panel_frames())) if has]
+        # the ACME sign's frame: a free row slot the VIC sees (the last 16), the highest one
+        signptr = 0
+        if any(e[0] == SIGN for e in en):
+            used = set(range(len(stored) + 1))
+            for slot, data in extra:
+                used.update(range(slot, slot + (len(data) + 127) // 128))
+            free = [k for k in range(NROWSLOTS - 1, NROWSLOTS - 17, -1) if k not in used]
+            if free:
+                extra.append((free[0], apart[640:704]))
+                signptr = (ROWSLOTS[free[0]] - 0x4000) // 64
+            else:
+                problems.append("geen rijplek vrij voor het ACME-bord")
+        for slot, data in sorted(extra):
+            if len(rowdata) > slot * 128:
+                problems.append("%d rijen: de rijplek %d is niet vrij" % (len(stored), slot))
+            rowdata = rowdata.ljust(slot * 128, b"\0") + data
         blocks = [lzpack.pack(charset), lzpack.pack(bytes(tab)), lzpack.pack(anim or b"\0"),
                   lzpack.pack(rowdata)]
         if len(blocks[3]) > 4096:
@@ -820,6 +842,8 @@ class Level:
         head[32:35] = bytes([min(self.cams, 255), min(len(self.rockets), 255),
                              sum(1 for e in en if e[0] == RABBIT)])
         head[35] = len(self.wat)        # water characters: the ones before hSlot0
+        head[36] = sum(1 for e in en if e[0] == SIGN)   # ACME signs (bonus 3), and their frame
+        head[37] = signptr
         data = bytes(head) + b"".join(blocks)
         if len(data) > LVMAX:
             problems.append("levelbestand %d bytes, de buffer is %d" % (len(data), LVMAX))

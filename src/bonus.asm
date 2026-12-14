@@ -4,7 +4,7 @@
 //  (bit n-1), set or cleared while a level is played:
 //    1  every security camera shot (shootTile)
 //    2  no hit taken: armed at the start of a level, a hit clears it (hurt)
-//    3  every ACME sign cleared: our sign stands still, so never
+//    3  every ACME sign gone: shot, or it fell and broke (signMove)
 //    4  every rocket shot (rocketGo)
 //    5  the letters D U K E in this order (fxAt)
 //    6  the snake gone (snake.asm)
@@ -41,6 +41,8 @@ bonusInit: {
         sta bnLeft+1
         lda hNRab
         sta bnLeft+2
+        lda hNSign
+        sta bnLeft+3
         lda level
         lsr
         bcs no                  // the hallway: it pays (bonusPay)
@@ -53,6 +55,9 @@ bonusInit: {
 !:      ldx hNRock
         beq !+
         and #$ff-B_ROCK
+!:      ldx hNSign
+        beq !+
+        and #$ff-B_SIGN
 !:      ldx lvSnake
         bmi !+
         and #$ff-B_SNAKE
@@ -60,7 +65,7 @@ bonusInit: {
 no:     rts
 }
 
-// a camera (X = 0), rocket (1) or purple rabbit (2) is destroyed: the last
+// a camera (X = 0), rocket (1), purple rabbit (2) or ACME sign (3) is destroyed: the last
 // one of the level earns its bonus. Keeps Y.
 bonusDec: {
         dec bnLeft,x
@@ -70,8 +75,8 @@ bonusDec: {
         sta bonus
 no:     rts
 }
-bnBit:  .byte B_CAM, B_ROCK, B_RABBIT
-bnLeft: .byte 0, 0, 0
+bnBit:  .byte B_CAM, B_ROCK, B_RABBIT, B_SIGN
+bnLeft: .byte 0, 0, 0, 0
 
 // the hallway (play, Duke at his start): each bonus earned pays 10000 and
 // shows its panel, in the pc's order (2, 1, 3-7: the order of the rows)

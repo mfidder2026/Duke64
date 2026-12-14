@@ -69,6 +69,11 @@
 .const EN_JUMP_OY = 18
 .const EN_JUMP_W = 24
 .const EN_JUMP_H = 24
+.const EN_SIGN_COL = 11
+.const EN_SIGN_OX = 0
+.const EN_SIGN_OY = 0
+.const EN_SIGN_W = 24
+.const EN_SIGN_H = 16
 .const EN_HELI_COL = 6
 .const EN_HELI_OX = 0
 .const EN_HELI_OY = 2
@@ -120,3 +125,4 @@
 }
 .const EN_BOSSFRAMES = 4     // in src/gen/apart.bin
 .const EN_JUMPFRAMES = 6     // in src/gen/apart.bin
+.const EN_SIGNFRAMES = 1     // in src/gen/apart.bin

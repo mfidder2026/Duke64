@@ -57,7 +57,7 @@
 .label bonus    = $6b           // the level bonuses earned, bit n-1 for bonus n (bonus.asm)
 .const B_CAM    = 1             // bonus 1: every camera shot
 .const B_HURT   = 2             // 2: no hit taken
-.const B_SIGN   = 4             // 3: every ACME sign (never: ours stands still)
+.const B_SIGN   = 4             // 3: every ACME sign gone (signMove)
 .const B_ROCK   = 8             // 4: every rocket shot
 .const B_LETTER = 16            // 5: D U K E in this order
 .const B_SNAKE  = 32            // 6: the snake gone

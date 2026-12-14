@@ -168,6 +168,8 @@ levelFile: {
         sta lvHead,x
         dex
         bpl !-
+        lda hSignP              // the ACME sign's frame, in a row slot
+        sta eFrm+E_SIGN
         lda hCharZ              // the charset
         ldx hCharZ+1
         ldy #>CHARSET
@@ -287,4 +289,6 @@ hNCam:   .byte 0                // the level bonuses (bonusInit): how many camer
 hNRock:  .byte 0                // rockets
 hNRab:   .byte 0                // and purple rabbits there are
 hNWat:   .byte 0                // water characters that shimmer: the hNWat before hSlot0
+hNSign:  .byte 0                // ACME signs (bonus 3; they are enemies, E_SIGN)
+hSignP:  .byte 0                // the sign's sprite frame (a row slot the level leaves free)
 .errorif * - lvHead != HEADSIZE, "lvHead and the file header (tools/pclevel.py) differ"

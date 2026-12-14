@@ -32,6 +32,10 @@
 .const E_JUMP   = 13            // jumping robot (0x300c): stands, fires, hops; two rows high on the
                                 // pc and three in the air: its sprite is twice as high
 .const E_HELI   = 14            // helicopter (0x3022): flies to Duke; 4 x 2 tiles: two sprites
+.const E_SIGN   = 15            // ACME sign (0x302a): hangs as tiles; Duke under it: it rattles
+                                // and falls (signMove). Its frame: a row slot (hSignP)
+.const SIGNDX   = 4             // the sprite: from column 4 of the sign's 32
+.const SIGNFALL = 15
 .const MAXHELI  = 3             // helicopters: their places in the list are always looked at
 .const MAXHP    = 8
 .const LIVES    = 3
@@ -511,7 +515,13 @@ el:     dec hk
         beq nx
         cmp #E_SHOT             // his bullets fly through shots
         beq nx
-        sty slot
+        cmp #E_SIGN             // and through an ACME sign until it falls
+        bne hs
+        lda eK,y
+        cmp #SIGNFALL
+        bcc nx
+        lda #E_SIGN
+hs:     sty slot
         tay
         lda eW,y                // x: bullet - enemy + 7 below width + 7
         clc
@@ -595,11 +605,14 @@ hk:     .byte 0
 
 // enemy Y is destroyed: the explosion, the points
 killEnemy: {
-        lda eT,y                // the last purple rabbit: bonus 7
+        lda eT,y                // the last purple rabbit: bonus 7; the last
+        ldx #2                  // ACME sign: bonus 3
         cmp #E_RABBIT
+        beq bd
+        ldx #3
+        cmp #E_SIGN
         bne !+
-        ldx #2
-        jsr bonusDec
+bd:     jsr bonusDec
 !:      lda eXL,y
         sta boomXL
         lda eXH,y
@@ -791,11 +804,17 @@ mv:     jsr noMove
 sh:     ldx eI
         lda eT,x
         beq en
-        jsr touch
+        cmp #E_SIGN             // an ACME sign: hanging it is tiles, rattling
+        bne tc                  // it is drawn but harmless (signMove)
+        lda eK,x
+        beq en
+        cmp #SIGNFALL
+        bcc cd
+tc:     jsr touch
         ldx eI
         lda eT,x
         beq en
-        ldy candN
+cd:     ldy candN
         cpy #12
         bcs en
         txa
@@ -1331,6 +1350,175 @@ fsDY:   .byte 0
 }
 
 noMove: rts
+
+// ---------------------------------------------------------------------
+// the ACME sign (pc 0x302a, re-Duke behaviour.js acmeSign), enemy X. eK: 0
+// hanging (its two tiles in the map, no sprite), 1-14 rattling (pc counter
+// 2-15: a pixel lower every other pc frame), from SIGNFALL falling (pc 16
+// on: 0x60 = 12 pixels a pc frame, 3 a frame of ours). Hanging, a pc frame
+// with Duke under it (his middle from its left -2 to +36, his top 1-7 rows
+// lower) starts it: its tiles become their background (lvAfter), the
+// sprite takes over. Rattling or falling, a tile under it it can stand on
+// ends it (signGone). Only falling it hurts Duke and can be shot (500).
+signMove: {
+        lda eK,x
+        cmp #SIGNFALL
+        bcc !+
+        jmp fall
+!:      lda eA,x                // a pc frame: every 4th of ours
+        and #3
+        bne no
+        jsr signCell
+        lda eK,x
+        bne rat
+        lda pxL                 // Duke's middle - the sign's left + 2 < 39?
+        clc
+        adc #PW/2+2
+        sta wL
+        lda pxH
+        adc #0
+        sta wH
+        lda tx
+        asl
+        asl
+        asl
+        asl
+        sta tmp
+        lda tx
+        lsr
+        lsr
+        lsr
+        lsr
+        sta cnt
+        lda wL
+        sec
+        sbc tmp
+        sta wL
+        lda wH
+        sbc cnt
+        bne no
+        lda wL
+        cmp #39
+        bcs no
+        lda pyL                 // his top's row - the sign's - 1 < 7?
+        sta wL
+        lda pyH
+        sta wH
+        jsr cellOf
+        clc
+        sbc ty
+        cmp #7
+        bcs no
+        lda #1                  // it starts: the tiles become background
+        sta eK,x
+        jsr kindAt
+        lda lvAfter,x
+        jsr setTile
+        inc tx
+        jsr kindAt
+        lda lvAfter,x
+        jsr setTile
+no:     rts
+rat:    jsr signLands
+        bcs gone
+        inc eK,x                // pc counter + 1; the rattle: a pixel lower
+        lda eK,x                // at 2, 4, ... 12, back at 3, 5, ... 13
+        cmp #14
+        bcs no
+        lsr
+        bcs up
+        inc eYL,x
+        bne no
+        inc eYH,x
+        rts
+up:     lda eYL,x
+        bne !+
+        dec eYH,x
+!:      dec eYL,x
+        rts
+fall:   jsr signCell
+        jsr signLands
+        bcs gone
+        lda eYL,x
+        clc
+        adc #3
+        sta eYL,x
+        bcc no
+        inc eYH,x
+        rts
+gone:   jmp signGone
+}
+// tx, ty: the left cell of sign X (ty: the row of its top); keeps X
+signCell: {
+        lda eXL,x
+        sec
+        sbc #SIGNDX+EN_SIGN_OX
+        sta wL
+        lda eXH,x
+        sbc #0
+        sta wH
+        jsr cellOf
+        sta tx
+        lda eYL,x
+        sec
+        sbc #EN_SIGN_OY
+        sta wL
+        lda eYH,x
+        sbc #0
+        sta wH
+        jsr cellOf
+        sta ty
+        rts
+}
+// C = 1: under sign X (the row with the pixel under its bottom, its two
+// columns) is a tile it stands on (pc blockedAt at y + 0x80); keeps X
+signLands: {
+        lda eYL,x
+        clc
+        adc #16-EN_SIGN_OY
+        sta wL
+        lda eYH,x
+        adc #0
+        sta wH
+        jsr cellOf
+        sta ty
+        stx slX
+        jsr standOn
+        bcs yes
+        inc tx
+        jsr standOn
+yes:    ldx slX
+        rts
+slX:    .byte 0
+}
+// sign X breaks (it landed): the explosion, no points; bonus 3 if it was
+// the last
+signGone: {
+        txa
+        tay
+        ldx #3
+        jsr bonusDec
+        lda eXL,y
+        sta boomXL
+        lda eXH,y
+        sta boomXH
+        lda eYL,y
+        sec
+        sbc #8
+        sta boomYL
+        lda eYH,y
+        sbc #0
+        sta boomYH
+        lda #16
+        sta boomT
+        lda #0
+        sta boomBig
+        sta eT,y
+        lda #SFX_BOOM
+        jsr sfx
+        ldx eI
+        rts
+}
 
 // eD of enemy X: 1 if Duke is left of its middle, else 0 (both users are
 // 24 pixels wide)
@@ -2479,43 +2667,44 @@ hudDstH: .fill 48, >(HUDSPR + floor(mod(i,24)/3)*64 + mod(mod(i,24),3) + (i<24 ?
 // 4 crawler (wall right), 5 bouncing bomb, 6 shot, 7 floating robot,
 // 8 spiky bomb, 9 rabbit, 10 fire monster, 11 flame wheel, 12 Dr. Proton
 // (his points: 100000 when he is gone, gameFlow), 13 jumping robot,
-// 14 helicopter (heliLook: its own sprites; points when it lands). The hitbox in
+// 14 helicopter (heliLook: its own sprites; points when it lands), 15 ACME sign. The hitbox in
 // the sprite (src/gen/enemies.asm), colour, first frame, how the frames
 // go (enemyLook), hits, points (re-Duke), speed, how it moves.
 eW:     .byte 0, EN_ROBOT_W, EN_WHEEL_W, EN_CRAWLL_W, EN_CRAWLR_W, EN_BOMB_W, EN_SHOT_W
         .byte EN_FLOAT_W, EN_BOMB_W, EN_RABBIT_W, EN_FIRE_W, EN_FWHEEL_W, EN_PROTON_W, EN_JUMP_W
-        .byte EN_HELI_W
+        .byte EN_HELI_W, EN_SIGN_W
 eH:     .byte 0, EN_ROBOT_H, EN_WHEEL_H, EN_CRAWLL_H, EN_CRAWLR_H, EN_BOMB_H, EN_SHOT_H
         .byte EN_FLOAT_H, EN_BOMB_H, EN_RABBIT_H, EN_FIRE_H, EN_FWHEEL_H, EN_PROTON_H, EN_JUMP_H
-        .byte EN_HELI_H
+        .byte EN_HELI_H, EN_SIGN_H
 eOX:    .byte 0, EN_ROBOT_OX, EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, EN_SHOT_OX
         .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, EN_FWHEEL_OX, EN_PROTON_OX, EN_JUMP_OX
-        .byte EN_HELI_OX
+        .byte EN_HELI_OX, EN_SIGN_OX
 eOY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, EN_SHOT_OY
         .byte EN_FLOAT_OY, EN_BOMB_OY, EN_RABBIT_OY, EN_FIRE_OY, EN_FWHEEL_OY, EN_PROTON_OY, EN_JUMP_OY
-        .byte EN_HELI_OY
+        .byte EN_HELI_OY, EN_SIGN_OY
 eCol:   .byte 0, EN_ROBOT_COL, EN_WHEEL_COL, EN_CRAWLL_COL, EN_CRAWLR_COL, EN_BOMB_COL, EN_SHOT_COL
         .byte EN_FLOAT_COL, EN_BOMB_COL, EN_RABBIT_COL, EN_FIRE_COL, EN_FWHEEL_COL, EN_PROTON_COL
-        .byte EN_JUMP_COL, EN_HELI_COL
+        .byte EN_JUMP_COL, EN_HELI_COL, EN_SIGN_COL
 eFrm:   .byte 0, SPRPTR+F_EN+EN_F_ROBOT, SPRPTR+F_EN+EN_F_WHEEL, SPRPTR+F_EN+EN_F_CRAWLL
         .byte SPRPTR+F_EN+EN_F_CRAWLR, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_SHOT
         .byte SPRPTR+F_EN+EN_F_FLOAT, SPRPTR+F_EN+EN_F_BOMB, SPRPTR+F_EN+EN_F_RABBIT
         .byte SPRPTR+F_EN+EN_F_FIRE, SPRPTR+F_EN+EN_F_FWHEEL, BOSSPTR, JUMPPTR, (heliL-$4000)/64
+        .byte 0                 // the sign: hSignP (levelLoad)
 // enemyLook: 0 four in a row, 1 two per direction, 2 four (backwards going
 // down), 3 one, 4 two in a row, 5 the frame its move chose (eK)
-eAnim:  .byte 0, 0, 1, 2, 2, 3, 4, 4, 3, 4, 4, 4, 1, 5, 3
-eMaxHP: .byte 0, 1, 2, 1, 1, 255, 1, 1, 255, 1, 255, 2, 10, 3, 5
-eTough: .byte 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0    // a shot does nothing to it
-eFast:  .byte 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0    // robotMove: the fast pace
-eTall:  .byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0    // its sprite twice as high
-ptsLo:  .byte 0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
-ptsHi:  .byte 0, $01, $25, $01, $01, $00, $00, $02, $00, $02, $00, $50, $00, $20, $50
+eAnim:  .byte 0, 0, 1, 2, 2, 3, 4, 4, 3, 4, 4, 4, 1, 5, 3, 3
+eMaxHP: .byte 0, 1, 2, 1, 1, 255, 1, 1, 255, 1, 255, 2, 10, 3, 5, 1
+eTough: .byte 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0    // a shot does nothing to it
+eFast:  .byte 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0    // robotMove: the fast pace
+eTall:  .byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0    // its sprite twice as high
+ptsLo:  .byte 0, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+ptsHi:  .byte 0, $01, $25, $01, $01, $00, $00, $02, $00, $02, $00, $50, $00, $20, $50, $05
 moveLo: .byte <noMove, <robotMove, <robotMove, <crawlMove, <crawlMove, <bombMove, <shotMove
         .byte <floatMove, <noMove, <robotMove, <robotMove, <robotMove, <protonMove, <jumpMove
-        .byte <heliMove
+        .byte <heliMove, <signMove
 moveHi: .byte >noMove, >robotMove, >robotMove, >crawlMove, >crawlMove, >bombMove, >shotMove
         .byte >floatMove, >noMove, >robotMove, >robotMove, >robotMove, >protonMove, >jumpMove
-        .byte >heliMove
+        .byte >heliMove, >signMove
 // where the hitbox starts in the pc cell the enemy stands in (levelLoad):
 // the sprite in the cell's top left corner; the wheeled robot, the flame
 // wheel, Dr. Proton and the jumping robot (32 pixels on the pc, 24 here)
@@ -2525,11 +2714,11 @@ moveHi: .byte >noMove, >robotMove, >robotMove, >crawlMove, >crawlMove, >bombMove
 // feet and the helicopter's runners: the bottom of its cell
 eSX:    .byte 0, EN_ROBOT_OX, 4+EN_WHEEL_OX, EN_CRAWLL_OX, EN_CRAWLR_OX, EN_BOMB_OX, 0
         .byte EN_FLOAT_OX, EN_BOMB_OX, EN_RABBIT_OX, EN_FIRE_OX, 4+EN_FWHEEL_OX, 4+EN_PROTON_OX
-        .byte 4+EN_JUMP_OX, 8+EN_HELI_OX
+        .byte 4+EN_JUMP_OX, 8+EN_HELI_OX, SIGNDX+EN_SIGN_OX
 eSY:    .byte 0, EN_ROBOT_OY, EN_WHEEL_OY, EN_CRAWLL_OY, EN_CRAWLR_OY, EN_BOMB_OY, 0
         .byte EN_FLOAT_OY, EN_BOMB_OY, 11+EN_RABBIT_OY, 11+EN_FIRE_OY, 11+EN_FWHEEL_OY, 11+EN_PROTON_OY
-        .byte 32-EN_JUMP_H, 32-EN_HELI_H
-.errorif E_HELI != 14, "the per-type tables have 15 entries"
+        .byte 32-EN_JUMP_H, 32-EN_HELI_H, EN_SIGN_OY
+.errorif E_SIGN != 15, "the per-type tables have 16 entries"
 
 bAct:   .fill NB, 0
 bXL:    .fill NB, 0
